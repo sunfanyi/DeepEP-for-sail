@@ -1,0 +1,64 @@
+#pragma once
+
+#include <cstdlib>
+#include <string>
+
+#include "hgtx3.hpp"
+#include "format.hpp"
+
+namespace deep_ep::profiler {
+
+// Match legacy's default-on HGTX annotations and process-cached disable switch.
+inline bool enabled() {
+    static const bool value = [] {
+        const auto* env = std::getenv("DEEPEP_DISABLE_HGTX");
+        return std::strtoll(env ? env : "0", nullptr, 0) != 1;
+    }();
+    return value;
+}
+
+// Label keys:
+// t/k/e/h/r/w: tokens/top-k/experts/hidden/rank/world.
+// so/su: scale-out/up ranks; eb/hb/sf: element bytes/hidden bytes/scale packs.
+// mt/a/q/ch: token capacity/expert alignment/QPs/channels.
+// ca/dt/cs/nv: cached/deterministic/CPU sync/scale-up NVLink.
+// nw/dw/ow/uw/fw: notify/dispatch/scale-out/scale-up/forward warps; ui: update interval.
+// ex/mr/tw/b0/b1: expanded/multiple reduction/top-k weights/bias 0/bias 1.
+// tc: timeout cycles; s/d/nb/mb/mi: source/destination/bytes/max tensor bytes/max inflight.
+// er: entries per rank; n/x: notification peers/value.
+// b/nt/smem/cl/co/pd: blocks (grid x)/threads/dynamic shared bytes/cluster/cooperative/PDL.
+class hgtx_range final {
+public:
+    // Construct the label lazily: disabled profiling performs no formatting.
+    template <typename MakeMessage>
+    explicit hgtx_range(MakeMessage&& make_message): active_(enabled()) {
+        if (active_) {
+            const auto message = make_message();
+            hgtxRangePushA(message.c_str());
+        }
+    }
+
+    template <typename MakeMessage, typename LaunchArgs>
+    hgtx_range(MakeMessage&& make_message, const LaunchArgs& launch):
+        hgtx_range([&] {
+            return fmt::format("{} b:{} nt:{} smem:{} cl:{} co:{} pd:{}",
+                               make_message(), launch.grid_dim.first,
+                               launch.num_threads, launch.smem_size, launch.cluster_dim,
+                               launch.cooperative, launch.pdl_enabled);
+        }) {}
+
+    ~hgtx_range() {
+        if (active_)
+            hgtxRangePop();
+    }
+
+    hgtx_range(const hgtx_range&) = delete;
+    hgtx_range& operator=(const hgtx_range&) = delete;
+    hgtx_range(hgtx_range&&) = delete;
+    hgtx_range& operator=(hgtx_range&&) = delete;
+
+private:
+    const bool active_;
+};
+
+}  // namespace deep_ep::profiler

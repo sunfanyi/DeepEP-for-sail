@@ -1,0 +1,8 @@
+{
+    global:
+        *deep_ep*;
+        PyInit*;
+
+    local:
+        *;
+};
