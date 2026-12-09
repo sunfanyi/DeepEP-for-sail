@@ -20,7 +20,7 @@ permissions:
 env:
   SAILSHMEM_ARCHIVE: sailSHMEM_hggcrt13_ubuntu2404.tar.gz
   SAILSHMEM_URL: https://art-pub.eng.t-head.cn/artifactory/apackage/daily/comm/latest/COMM/comm_internal/sailSHMEM_hggcrt13_ubuntu2404.tar.gz
-  SAILSHMEM_SHA256: 6e8314e373119ba60c9dce4a1a5f275c7e8d6e81d5d4ff4ca3882d5e49c8ee4f
+  SAILSHMEM_SHA256: a45912eec0d2bf99adc9e4e246b11371b9321441a727f3dfbcf19ee2285ebb3c
 
 jobs:
   prepare:
