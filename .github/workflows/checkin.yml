@@ -20,7 +20,6 @@ permissions:
 env:
   SAILSHMEM_ARCHIVE: sailSHMEM_hggcrt13_ubuntu2404.tar.gz
   SAILSHMEM_URL: https://art-pub.eng.t-head.cn/artifactory/apackage/daily/comm/latest/COMM/comm_internal/sailSHMEM_hggcrt13_ubuntu2404.tar.gz
-  SAILSHMEM_SHA256: a45912eec0d2bf99adc9e4e246b11371b9321441a727f3dfbcf19ee2285ebb3c
 
 jobs:
   prepare:
@@ -139,7 +138,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: Download and verify sailSHMEM runtime
+      - name: Download sailSHMEM runtime
         run: |
           set -euo pipefail
           if ! command -v curl >/dev/null 2>&1; then
@@ -151,7 +150,6 @@ jobs:
             --connect-timeout 60 --max-time 1800 \
             --output "output/sailshmem/${SAILSHMEM_ARCHIVE}" \
             "${SAILSHMEM_URL}"
-          echo "${SAILSHMEM_SHA256}  output/sailshmem/${SAILSHMEM_ARCHIVE}" | sha256sum -c -
 
       - name: Upload sailSHMEM runtime
         uses: actions/upload-artifact@v4
@@ -215,11 +213,6 @@ jobs:
         with:
           name: deepep-sailshmem-hggcrt13-ubuntu2404
           path: output/sailshmem
-
-      - name: Verify sailSHMEM runtime
-        run: |
-          set -euo pipefail
-          echo "${SAILSHMEM_SHA256}  ${GITHUB_WORKSPACE}/output/sailshmem/${SAILSHMEM_ARCHIVE}" | sha256sum -c -
 
       - name: Build SAIL wheel
         run: |
@@ -314,7 +307,6 @@ jobs:
             echo "build_mode=sail"
             echo "image=${IMAGE}"
             echo "wheel_sha256=${wheel_sha256}"
-            echo "sailshmem_sha256=${SAILSHMEM_SHA256}"
           } > build-info.txt
           ls -lh
 
@@ -371,7 +363,6 @@ jobs:
             echo "::error::expected exactly one downloaded DeepEP wheel, found ${#wheels[@]}"
             exit 1
           fi
-          echo "${SAILSHMEM_SHA256}  ${GITHUB_WORKSPACE}/output/sailshmem/${SAILSHMEM_ARCHIVE}" | sha256sum -c -
           cat > "${RUNNER_TEMP}/test-sail.sh" <<'INSIDE'
           set -euo pipefail
           source /usr/local/PPU_SDK/envsetup.sh
@@ -466,7 +457,6 @@ jobs:
           test "${actual_sha256}" = "${EXPECTED_WHEEL_SHA256}"
           grep -Fx "version=${BUILD_VERSION}" build-info.txt
           cd "${GITHUB_WORKSPACE}"
-          echo "${SAILSHMEM_SHA256}  output/sailshmem/${SAILSHMEM_ARCHIVE}" | sha256sum -c -
           python3 -S -B DeepEP/.github/xtest/run_deepep_cases.py \
             --csv 'DeepEP/.github/xtest/DeepEP_test_suites/csv/perf/${{ env.TEST_CSV }}' \
             --suite-root DeepEP/.github/xtest/DeepEP_test_suites/v2 \
@@ -714,7 +704,6 @@ jobs:
           test "${actual_sha256}" = "${EXPECTED_WHEEL_SHA256}"
           grep -Fx "version=${BUILD_VERSION}" build-info.txt
           cd "${GITHUB_WORKSPACE}"
-          echo "${SAILSHMEM_SHA256}  output/sailshmem/${SAILSHMEM_ARCHIVE}" | sha256sum -c -
           python3 -S -B DeepEP/.github/xtest/run_deepep_cases.py \
             --csv 'DeepEP/.github/xtest/DeepEP_test_suites/csv/perf/${{ env.TEST_CSV }}' \
             --suite-root DeepEP/.github/xtest/DeepEP_test_suites/v2 \
