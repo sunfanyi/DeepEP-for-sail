@@ -220,8 +220,8 @@ Evaluate every category, applying only checks relevant to the diff. Prioritize i
 
 - Apply this category only when reviewing committed changes or an explicitly supplied commit message; skip it for ordinary uncommitted diffs.
 - Inspect each included contribution commit and the applicable repository contribution instructions. Do not treat imported upstream history or merge-generated messages as newly authored contribution commits.
-- For this repository's internal contribution workflow, check an approved module-prefixed subject (normally `DeepEP:` or `DeepEPv2:`), a blank title/body separator, a real relevant `to #<id>: ...` or `fix #<id>: ...` reference, and an accurate `Test Case:` entry.
-- Preserve existing `Reviewed By:`, `Change-Id:`, sign-off, and co-author trailers. Require additional trailers only when the applicable workflow explicitly mandates them; do not invent identities, issue IDs, certifications, or test results.
+- For this repository's GitHub contribution workflow, check a recommended type-prefixed title (`feat`, `fix`, `docs`, `test`, `refactor`, `perf`, or `chore`), a blank title/body separator, a body that explains the problem, solution, and relevant limitations, a real relevant `Refs #<issue>` or `Closes #<issue>` trailer, an author-matching DCO sign-off, and no AI tool attribution in `Co-authored-by` or `Signed-off-by`.
+- Preserve existing sign-off and co-author trailers. Require additional trailers only when the applicable workflow explicitly mandates them; do not invent identities, issue IDs, certifications, or test results.
 - Check that the description explains changed behavior, constraints, compatibility impact, and performance evidence accurately. Keep formatting/metadata findings distinct from code-correctness defects; do not automatically label every missing optional trailer Major.
 - Suggest the necessary message correction without executing or defaulting to amend, force push, or review submission.
 
