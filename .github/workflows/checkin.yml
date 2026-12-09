@@ -1,17 +1,16 @@
 name: DeepEP Checkin
 
 on:
-  pull_request_review:
-    types: [submitted]
+  push:
   workflow_dispatch:
     inputs:
       pull_request_number:
-        description: Open PR number for approved checkin
-        required: true
+        description: Open PR number for external checkin
+        required: false
         type: string
       expected_head_sha:
-        description: Approved full PR head SHA
-        required: true
+        description: Full PR head SHA
+        required: false
         type: string
 
 permissions:
@@ -26,9 +25,6 @@ env:
 jobs:
   prepare:
     name: Prepare checkin inputs
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request_review' && github.review.state == 'approved')
     runs-on: x86-ubuntu2404-8-32
     timeout-minutes: 20
     outputs:
@@ -41,7 +37,7 @@ jobs:
       TEST_SUITES_REVISION: b4a798f30e461aa8439025ffa4189a0b4b34165d
       EXPECTED_CSV_SHA256: c6f1dbd9e5d1a44e3f03bc08901780c842748a66ef7b0ba8edd426e1445f1e4f
     steps:
-      - name: Resolve approved source
+      - name: Resolve checkin source
         id: source
         uses: actions/github-script@v7
         env:
@@ -49,56 +45,28 @@ jobs:
           EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}
         with:
           script: |
-            let prNumber = (process.env.PULL_REQUEST_NUMBER || "").trim();
-            let expectedHeadSha = (process.env.EXPECTED_HEAD_SHA || "").trim();
-            if (context.eventName === "pull_request_review") {
-              prNumber = String(context.payload.pull_request.number);
-              expectedHeadSha = context.payload.pull_request.head.sha;
+            const prNumber = process.env.PULL_REQUEST_NUMBER.trim();
+            const expectedHeadSha = process.env.EXPECTED_HEAD_SHA.trim();
+            if (!prNumber) {
+              if (expectedHeadSha) {
+                throw new Error("expected_head_sha requires pull_request_number");
+              }
+              core.setOutput("repository", `${context.repo.owner}/${context.repo.repo}`);
+              core.setOutput("sha", context.sha);
+              core.setOutput("pull_request_number", "");
+              return;
             }
             if (!/^[1-9]\d*$/.test(prNumber) || !/^[0-9a-f]{40}$/.test(expectedHeadSha)) {
-              throw new Error("provide an open PR number and its approved full lowercase head SHA");
+              throw new Error("provide an open PR number and its full lowercase head SHA");
             }
             const {data: pr} = await github.rest.pulls.get({
               owner: context.repo.owner,
               repo: context.repo.repo,
               pull_number: Number(prNumber),
             });
-            if (pr.state !== "open" || pr.draft || !pr.head.repo || pr.head.sha !== expectedHeadSha) {
-              throw new Error("PR is not open at the approved head SHA");
+            if (pr.state !== "open" || !pr.head.repo || pr.head.sha !== expectedHeadSha) {
+              throw new Error("PR is not open at the specified head SHA");
             }
-            const reviews = await github.paginate(github.rest.pulls.listReviews, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: Number(prNumber),
-              per_page: 100,
-            });
-            reviews.sort((left, right) =>
-              (left.submitted_at || "").localeCompare(right.submitted_at || "") || left.id - right.id);
-            const decisions = new Map();
-            for (const review of reviews) {
-              if (review.user?.type === "User" &&
-                  ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(review.state)) {
-                decisions.set(review.user.id, review);
-              }
-            }
-            const approvals = [...decisions.values()].filter(review =>
-              review.state === "APPROVED" && review.commit_id === pr.head.sha &&
-              review.user.id !== pr.user.id);
-            const authorizedApprovers = [];
-            for (const review of approvals) {
-              const {data: collaborator} = await github.rest.repos.getCollaboratorPermissionLevel({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                username: review.user.login,
-              });
-              if (["write", "maintain", "admin"].includes(collaborator.permission)) {
-                authorizedApprovers.push(review.user.login);
-              }
-            }
-            if (!authorizedApprovers.length) {
-              throw new Error("current PR head requires approval from at least one reviewer with write access");
-            }
-            core.info(`Current head approved by: ${authorizedApprovers.join(", ")}`);
             core.setOutput("repository", pr.head.repo.full_name);
             core.setOutput("sha", pr.head.sha);
             core.setOutput("pull_request_number", prNumber);
@@ -109,7 +77,7 @@ jobs:
               state: "pending",
               context: "checkin",
               target_url: `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`,
-              description: "Approved single-node checkin is running",
+              description: "Single-node checkin is running",
             });
 
       - name: Check out source
@@ -668,7 +636,7 @@ jobs:
   checkin:
     name: checkin
     needs: [prepare, build, test, xtest, results]
-    if: always() && needs.prepare.result != 'skipped'
+    if: always()
     runs-on: x86-ubuntu2404-8-32
     timeout-minutes: 10
     steps:
@@ -707,7 +675,7 @@ jobs:
             fi
           done
 
-      - name: Report approved checkin result
+      - name: Report checkin result
         if: always() && needs.prepare.outputs.pull_request_number != ''
         uses: actions/github-script@v7
         env:
