@@ -27,7 +27,7 @@ Thank you for your interest in contributing to DeepEP-for-sail, a PPU-oriented f
    git push --set-upstream origin fix/dispatch-layout
    ```
 
-5. **Open a pull request** against the appropriate target branch, normally `master`, and include the validation results.
+5. **Open a pull request** against the appropriate target branch, normally `main`, and include the validation results.
 
 ## What We're Looking For
 

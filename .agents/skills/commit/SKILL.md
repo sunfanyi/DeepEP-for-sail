@@ -1,256 +1,369 @@
 ---
 name: commit
-description: Generate standardized commit messages and initiate code reviews through git push. Use when the user requests a commit, commit-message drafting, code-review submission, or a push to refs/for or refs/drafts.
-tags: [git, commit, review]
+description: Generate standardized commit messages, create DCO-signed commits, and submit DeepEP-for-sail changes through GitHub issues and pull requests. Use when the user requests a commit, commit-message drafting, a pull request, a draft PR, or a GitHub issue.
+tags: [git, commit, review, github]
 ---
 
-Help the user complete the code submission and review workflow:
-1. Generate a commit message that follows the required format.
-2. Create the commit.
-3. Initiate a code review using git push.
+Help the user complete the code submission and review workflow on GitHub:
+1. Generate a commit message that follows the repository's contribution guidelines.
+2. Create a commit with a DCO sign-off.
+3. Push a personal development branch, then open or update a pull request against the base branch, normally `main`.
+
+This repository accepts contributions through GitHub Issues and pull requests only. There is no internal task-ID system; do not use `refs/for` or `refs/drafts` push targets.
+
+The submission flow is: create a personal development branch from an up-to-date base branch (normally `main`), commit, push the branch to `origin`, and open a pull request targeting that base branch. Default to `main`, but honor an explicitly selected target such as a release or maintenance branch.
 
 ## Commit Message Format
 
-```text
-<MODULE>: <Subject>
+These templates show the final committed message. Identity placeholders are illustrative only; never copy them into a real commit. For the message input passed to `git commit -s`, omit the new sign-off that Git will generate, as described in DCO Sign-off and Step 2.
 
-<Optional detailed description>
-to/fix #<AONE_ID>: <Aone description>
-<Optional additional information>
-Test Case: <Test description>
+```text
+<type>: <Subject>
+
+<Body: problem, solution, and relevant limitations>
+
+Refs #<issue-number>
+Signed-off-by: <Your Name> <your@email.com>
+```
+
+Example:
+
+```text
+fix: validate dispatch buffer capacity
+
+- reject insufficient capacity before launching communication
+- preserve the existing receive layout and handle contract
+
+Refs #123
+Signed-off-by: Your Name <your@email.com>
 ```
 
 ### Format Requirements
-- Start the subject with a module prefix, such as `LLC:`, `commDocs:`, or `DeepEP:`.
-- Include Aone information using `to` or `fix`, an ID prefixed with `#`, and a description separated by a colon.
-- Include `Test Case:` and its description.
-- Use an Aone item in a valid state, not closed, completed, or released.
+- A type prefix (`feat`, `fix`, `docs`, `test`, `refactor`, `perf`, or `chore`) is recommended, not required.
+- Use a nonempty imperative title, preferably within 50 characters, and leave the second line blank.
+- Explain the problem, the solution, and relevant limitations in one to three bullets or a short paragraph. Preserve proper nouns, acronyms, and code identifiers.
+- Reference a real, relevant GitHub issue. Accept `Refs #123`, `Closes #123`, `Fixes #123`, their cross-repository equivalents such as `Refs owner/repo#123`, and full GitHub issue URLs. Use `Refs` for related or partial work; use `Closes`/`Fixes` only when the change resolves the issue and intends closure.
+- Include an author-matching DCO sign-off. `git commit -s` adds it; at least one `Signed-off-by` line must exactly match the commit author's name and email, and GitHub noreply addresses are accepted when they match the author identity.
+- Do not add an AI tool as a `Co-authored-by` or `Signed-off-by` identity. Disable automatic tool attribution and remove any tool trailer from existing messages; preserve human co-authors and sign-offs.
+- For breaking changes, describe the impact and migration in the body.
 
 ### Commit Message Generation Guidelines
 
-When analyzing `git diff`, generate the subject and detailed description as follows:
+When analyzing `git diff`, generate the title and body as follows:
 
-1. **Subject**:
-   - Keep it concise, within 50 characters, and describe the core change.
-   - Start the summary with a verb: Add / Fix / Refactor / Remove / Update / Simplify.
-   - For DeepEP, focus on communication, buffers, kernels, or configuration changes.
+1. **Title**:
+   - Keep it concise, preferably within 50 characters, and describe the core change with an imperative verb: Add / Fix / Refactor / Remove / Update / Validate / Simplify.
+   - For DeepEP, name the affected area: communication, buffers, dispatch/combine, low-latency kernels, JIT/AOT, transport providers, quantization, or configuration.
 
-2. **Detailed description**:
-   - Inspect the changed functions, classes, and methods to summarize the intent.
-   - For performance work, explain the optimization.
-   - For bug fixes, explain the root cause and correction.
-   - For new features, explain their purpose and usage.
+2. **Body**:
+   - Inspect the changed functions, classes, and methods to summarize the intent, not to restate the diff.
+   - For bug fixes, explain the root cause and the correction.
+   - For new features, explain the purpose, usage, and any API impact.
+   - For performance work, state the measured effect and reference the full before/after evidence reported in the pull request.
+   - State relevant limitations, unsupported configurations, and untested hardware-dependent paths.
 
-3. **Choose `to` or `fix`**:
-   - New files, methods, classes, or features: `to`.
-   - Logic errors, crashes, or memory defects: `fix`.
-   - Refactoring or optimization without a functional change: `to`.
+3. **Choose a type**:
+   - `feat`: new functionality, public API, or newly supported platform/transport.
+   - `fix`: incorrect results, hangs, crashes, memory-safety defects, or build failures.
+   - `perf`: measured optimization without a functional change.
+   - `refactor`: restructuring without a behavior change.
+   - `docs`, `test`, `chore`: documentation, tests, and build/tooling maintenance.
 
-## Code Review Submission Methods
+4. **Choose the issue reference**:
+   - Every pull request must reference at least one open, relevant issue. Use `Refs` for related or partial work and `Closes`/`Fixes` only when the change resolves the issue.
+   - When no relevant issue exists, open one before creating the pull request; do not omit the reference or invent an issue number.
+   - Keep the reference in the pull request description outside HTML comments so it stays machine-readable. Accept the same local, cross-repository, and full-URL forms listed under Format Requirements.
 
-Support two review-submission methods. When updating an existing review, **default to a new commit followed by a normal push, without force**. Amend only when the user explicitly selects it; confirm any required force push separately.
+### DCO Sign-off
 
-### Method 1: Push a Personal Branch and Create an MR in the Web UI
+All contributions require a Developer Certificate of Origin sign-off:
 
-1. Push the personal branch and establish upstream tracking:
+```bash
+git config user.name
+git config user.email
+```
+
+- If either value is unset or clearly wrong, ask the user before committing; do not invent an identity.
+- Never add an AI tool name or mailbox to `Co-authored-by` or `Signed-off-by`, and remove tool attribution lines a client may insert automatically.
+- For a new commit, default to `git commit -s`. Pass the approved title, body, issue references, and existing authorized human trailers, but exclude the new sign-off that `-s` will generate. Never pass placeholder identities.
+- `-s` uses the committer identity, which may differ from the author with `--author` or amend. Verify both identities before committing; do not silently change authorship or add a mismatched sign-off.
+- If an approved message already has a verified author-matching sign-off, preserve it and commit without `-s`. When amending, retain existing authorized sign-offs and co-authors; add a missing author sign-off only after the user confirms the identity and certification.
+- Verify the final author, committer, and message with `git log -1 --format=fuller` before pushing. Check for an author-matching sign-off and no placeholders or unintended duplicate trailers.
+
+## GitHub Issues and Pull Requests
+
+### Opening an Issue
+
+Open an issue before implementation for significant changes, new features, and public API, token-layout, transport-protocol, or supported-platform changes. Open a scoped issue for a small change when none exists, because every pull request links one. Search existing issues and pull requests first to avoid duplicating work.
+
+Use the GitHub CLI when it is installed and authenticated:
+
+```bash
+gh issue create --title "<title>" --body-file <body-file>
+```
+
+Otherwise use the web UI at `https://github.com/<owner>/<repo>/issues/new` and describe the use case, proposed scope, affected hardware and backends, and expected validation. Record the issue number for the `Refs` trailer and the pull request body.
+
+### Method 1: Push a Branch and Open a Pull Request in the Web UI
+
+1. Push the personal development branch to `origin` and establish upstream tracking:
    ```bash
-   git push --set-upstream origin <personal-branch>
+   git push --set-upstream origin <branch>
    ```
-   Running `git push` on a branch without upstream tracking also prints the command needed to establish it.
-2. After a successful push, find the branch under "Branches" > "My Branches" in the repository UI and select "Create Review".
-3. Select the destination branch, corresponding to the target after Gerrit's `refs/for/`; default to `master`.
-4. Find the active review under "Code Reviews", including its CI build and test results.
+   A branch without upstream tracking also prints the command needed to establish it. After the push, git prints a "Create a pull request" URL; open it, or use `https://github.com/<owner>/<repo>/compare/<base>...<branch>?expand=1`.
+2. Set the base branch, normally `main`; use the target the user selects when it is a different long-lived branch.
+3. Set a clear, descriptive title. A type prefix is recommended but not required, and the commit-title length guidance does not apply here. Fill the body from the template below.
+4. Mark the pull request as a draft for work in progress, and convert it to ready for review when validation is complete.
 
-**Update an existing review**: verify that the current branch is the user's personal development branch, then follow the selected update mode:
-```bash
-# Default: create a new commit and push normally.
-git commit
-git push
-# Only when explicitly requested: amend the latest commit.
-git commit --amend
-# Confirm separately before updating rewritten remote history.
-git push --force-with-lease
+**Pull request body template**:
+
+```markdown
+## Problem
+<what is broken or missing, with a reproducible trigger>
+
+## Solution
+<what the change does and why this approach>
+
+## Limitations
+<unsupported configurations, follow-up work, known tradeoffs>
+
+## Validation
+- <commands, configurations, hardware, and topology actually used>
+- <hardware-dependent cases that were not run, and why>
+
+## Performance
+<before/after measurements on identical hardware and settings; performance changes only>
+
+## Related Issues
+Refs #123
 ```
-> Prefer a new commit and normal push. Amending rewrites the local commit and may require a force push if the original commit was already published. Use `--amend` and `--force-with-lease` only with explicit authorization.
 
-### Method 2: Create an MR Directly Through refs/for
+### Method 2: GitHub CLI (optional)
+
+Check availability first:
 
 ```bash
-git push origin HEAD:refs/{for|drafts}/{destination-branch}/{local-branch} \
-  -o title="Title" \
-  -o description="Description" \
-  -o issue=AONE_ID
+gh --version
+gh auth status
 ```
 
-#### Parameters
-- **refs/for**: Create a formal code review eligible for merging after approval.
-- **refs/drafts**: Create a WIP review; prefix the title with `WIP`.
-- **destination-branch**: Select the merge target; default to `master`.
-- **local-branch**: Identify the MR.
-  - Reusing the same local branch appends changes to the existing MR.
-  - Using a different local branch creates a new MR.
+If the CLI is installed and authenticated:
+
+```bash
+gh pr create --base <base-branch> --head <branch> \
+  --title "<type>: <Subject>" \
+  --body-file <body-file>
+```
+
+- Pass the body through a file because it contains newlines; do not squeeze it into a single `--body` line.
+- Add `--draft` for work in progress.
+- After creation, show the returned URL; `gh pr view --web` opens it.
+- If the CLI is missing or unauthenticated, fall back to Method 1. Do not install or authenticate the CLI without the user's approval.
+
+### Updating an Existing Pull Request
+
+1. Confirm the working branch and PR target, refresh remote refs, and review the complete change:
+   ```bash
+   git fetch origin
+   git diff origin/<base>...HEAD --stat
+   git log --oneline origin/<base>..HEAD
+   ```
+   Review the whole `origin/<base>...HEAD` diff, not only the latest commit, and compare it with the pull request title and description.
+2. Default to a new DCO-signed commit using Step 2 and a normal push. Being behind the target alone does not require rebase or merge; preserve published history unless integration is needed.
+3. When target integration or amend is needed, distinguish the publication state:
+   - An unpublished branch may be rebased onto `origin/<base>` when the authorized task requires it.
+   - For a published PR branch, an authorized merge of `origin/<base>` preserves existing commits and permits a normal push. Do not automatically rebase it.
+   - Rebase or amend that rewrites published commits needs explicit authorization. Before rewriting, read `git ls-remote origin refs/heads/<branch>`, save the exact tip as `<expected-remote-sha>`, and verify it is already included in the local branch. Stop on unexpected remote changes; never replace the saved SHA just to make a later push succeed.
+   - Rebase or merge requires a clean worktree. Abort the operation and report conflicts rather than resolving them silently. Never rewrite a branch other contributors depend on.
+4. Obtain push authorization and select the command from the actual history change:
+   - No published commits rewritten:
+     ```bash
+     git push origin HEAD:refs/heads/<branch>
+     ```
+   - Published history explicitly rewritten: separately confirm the force push, using the tip saved before the rewrite:
+     ```bash
+     git push --force-with-lease=refs/heads/<branch>:<expected-remote-sha> origin HEAD:refs/heads/<branch>
+     ```
+     A lease failure means the remote changed; stop and inspect it, do not fall back to an unconditional force push. Rewriting only unpublished commits does not by itself require force.
+5. Update the pull request title and body when the scope, validation, or limitations change, then check the CI status and review verdicts for the current HEAD. Report pending and failed checks separately; passing automation does not mean the review is complete.
+
+### Handling Review Feedback
+
+- Review comments do not authorize code changes. Apply fixes within the authorization already granted for this task and ask before expanding the scope.
+- Evaluate each comment against the code and the repository rules, then fix and validate the actionable ones.
+- Resolve a thread only after the fix is pushed and verified. Suggestions that are not adopted need a human decision before the thread is resolved.
+- Reply with evidence when disagreeing instead of ignoring the comment.
+
+### Pre-submission Checklist
+
+Before requesting review, confirm:
+
+- Every contribution commit has a nonempty title, a blank second line, an issue reference, and an author-matching `Signed-off-by` trailer.
+- No `Co-authored-by` or `Signed-off-by` trailer names an AI tool.
+- The pull request description links at least one open issue outside HTML comments. Accept `Refs #123`, `Closes #123`, `Fixes #123`, cross-repository forms such as `Refs owner/repo#123`, and full GitHub issue URLs; retain the distinction between related work and intended closure.
+- The description follows the body template and records only validation that actually ran, naming hardware-dependent cases that were skipped.
+- The target branch and complete `origin/<base>...HEAD` diff are verified. Being behind alone does not require integration; any rewrite of published history and its expected-SHA force push are separately authorized.
 
 ## Complete Interaction Workflow
 
-> **Interaction principle**: Present the parameter checklist once so the user can provide values together. Use defaults or infer optional values from the diff. Ask follow-up questions only for missing required values, such as Aone ID or Test Case. After collecting the values, obtain authorization for the commit and push rather than treating supplied metadata as permission to perform those actions.
+> **Interaction principle**: Present the parameter checklist once so the user can provide values together. Use defaults or infer optional values from the diff. Ask follow-up questions only for missing required values, such as the issue reference or validation details. After collecting the values, obtain authorization for the commit and the push separately rather than treating supplied metadata as permission to perform those actions.
 
 ### Parameter Checklist
 
 | Parameter | Description | Default |
 |---|---|---|
-| **Aone ID** | Numeric task or bug ID; required | New commit: none; amend: extract from the latest commit message |
-| Aone description | Short description; may accompany the ID, such as `83676774 fix xxx` | New commit: derive from the diff; amend: extract from the latest commit message |
-| to / fix | Change classification | Infer automatically; preserve the latest commit's keyword when amending |
-| Branch | Development branch | Current branch, unless it is `master` |
+| Type | `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, or `chore` | Infer from the diff |
+| Issue | Open issue reference (`Refs`/`Closes`/`Fixes`, cross-repository form, or full issue URL) | Required; open an issue first when none exists |
+| Branch | Personal development branch | Current branch, unless it is the base branch |
 | **Amend?** | Amend the latest commit or create a new one | No; create a new commit |
-| Test Case | Testing performed | New commit: required; amend: extract from the latest commit message |
-| Review type | `for` for formal review or `drafts` for WIP | `for` |
-| Destination branch | Merge target | `master` |
+| Validation | Tests and configurations actually run | Ask; required for the pull request body |
+| Base branch | Pull request target | `main`, unless the user selects another branch |
+| Draft PR | Work-in-progress pull request | No |
+| PR title | Pull request title | Commit subject |
+| PR body | Problem, solution, limitations, validation | Assemble from the commit and validation input |
 
 ### Step 0: Select the Branch
 
 1. **Inspect the current branch**:
    - Run `git branch --show-current`.
    - Run `git status` to inspect local changes.
+   - `main` is the default base branch, not a universal one. Confirm the intended target when the change belongs to a release, maintenance, or other long-lived branch.
 
 2. **Ask the user to select a branch**:
-   - If already on a development branch other than `master`, ask:
+   - If already on a personal development branch other than the base branch, ask:
      > Currently on `<branch_name>`. Continue on this branch or create a new branch?
-   - If on `master`, ask:
-     > Currently on master. Please provide a development branch name.
+   - If on the base branch (normally `main`), ask:
+     > Currently on `<base_branch>`. Please provide a personal development branch name.
 
 3. **Create or select the branch**:
-   - If the user chooses the current branch, continue without switching.
-   - If the user requests a new branch:
-     - Ask for its name, such as `xxx_dev` or `xxx_branch`; do not impose a naming format.
-     - Use `git checkout -b <branch-name>` when branching from the current checkout; this preserves local changes.
-     - If switching the base requires stashing, use a uniquely tagged stash with `-u`, capture its exact reference, restore it with `git stash apply`, and drop only that entry after verifying restoration. Do not use bare `git stash` or `git stash pop`.
+   - Suggest `<type>/<short-description>` with lowercase letters, digits, and hyphens, such as `fix/dispatch-layout`, but accept the user's chosen name.
+   - With a clean working tree, start from the current base branch: run `git fetch origin <base>`, then `git checkout -b <branch-name> origin/<base>`.
+   - With uncommitted changes, use `git checkout -b <branch-name>` from the current checkout so the changes are preserved.
+   - If switching the base requires stashing, use a uniquely tagged stash with `-u`, capture its exact reference, restore it with `git stash apply`, and drop only that entry after verifying restoration. Do not use bare `git stash` or `git stash pop`.
+   - Never commit directly on the base branch.
 
 ### Step 1: Generate the Commit Message
 
-1. **Inspect repository state and determine the module**:
+1. **Inspect repository state**:
    - Run `git status` to inspect changed files.
-   - Run `git rev-parse --show-toplevel` to identify the project.
-   - Use the project name as the module; default to `DeepEP` without asking for confirmation.
+   - Inspect both staged and unstaged statistics with `git diff --cached --stat` and `git diff --stat`.
+   - Read both `git diff --cached` and `git diff` to understand the intended commit scope.
 
 2. **Generate or collect commit information**:
-   - **Analyze the changes**:
-     - Inspect both staged and unstaged statistics with `git diff --cached --stat` and `git diff --stat`.
-     - Read both `git diff --cached` and `git diff` to understand the intended commit scope.
-     - Generate the **subject** and **detailed description** from the diff.
-     - Choose `to` or `fix` using the generation guidelines.
-   - **Collect required information**:
-     - If the user selects **amend**, read the latest message with `git log -1 --pretty=format:%B` and extract:
-       - The `to` or `fix` keyword.
-       - The Aone ID and description.
-       - The description after `Test Case:`.
-       Present these values as defaults for confirmation or correction.
-     - For a **new commit**, or when extraction fails:
-       - Ask for the numeric **Aone ID**.
-       - Ask for the **Aone description**; accept it together with the ID, such as `83676774 fix xxx`.
-       - Ask whether to use **to** or **fix** only if it cannot be inferred.
-       - Ask for the **Test Case description**.
+   - Generate the **title** and **body** from the diff.
+   - Choose the **type** using the generation guidelines.
+   - If the user selects **amend**, read the latest message with `git log -1 --pretty=format:%B` and extract the type, issue references, sign-off, and existing body, then present them as defaults for confirmation.
+   - For a **new commit**, or when extraction fails, ask for the **GitHub issue reference** and the **validation** that was performed. Accept all documented reference forms; ask for the type only if it cannot be inferred.
+   - Verify the author and committer identities, using the current Git configuration and any explicit author override or retained amend author.
 
 3. **Present the commit message**:
-   - Show the complete message.
+   - Show the exact message input and explain separately which verified sign-off `git commit -s` will append. Do not put a placeholder or the to-be-generated sign-off in that input.
+   - An optional complete preview must use the verified real identity and be clearly labeled as final output, not the command's message input. For amend with an existing valid sign-off, show and preserve that trailer instead of generating it again.
    - Ask the user to confirm it and authorize creating the commit.
 
 ### Step 2: Create the Commit
 
 4. **Stage the selected files**:
    - Run `git status` to inspect unstaged and untracked files.
-   - Ask which files to include; stage explicitly selected paths and exclude secrets or unrelated changes.
+   - Ask which files to include; stage explicitly selected paths and exclude secrets, credentials, generated build outputs, caches, and unrelated changes.
    - Run `git add <files>`.
 
 5. **Create the commit**:
-   - Use the approved message.
-   - Default to a new `git commit`. Use `git commit --amend` only when explicitly selected and authorized.
-   - Pass multiline messages through a HEREDOC:
+   - Default to a new commit with sign-off. The input below contains the approved title, body, issue references, and existing authorized human trailers, not the new sign-off generated by `-s`:
    ```bash
-   git commit -m "$(cat <<'EOF'
-   <commit message here>
+   git commit -s -m "$(cat <<'EOF'
+   <approved message input; exclude the sign-off that -s will generate>
    EOF
    )"
    ```
+   - If the input already contains a verified author-matching sign-off, omit `-s` and preserve that trailer. Never submit template identities.
+   - Use `git commit --amend` only when explicitly selected and authorized. Preserve existing valid sign-offs; if it rewrites published history, first capture the remote tip as described under Updating an Existing Pull Request.
+   - Verify the result with `git log -1 --format=fuller`, including author/sign-off matching and the absence of placeholders or unintended duplicates.
 
-### Step 3: Push and Initiate the Code Review
+### Step 3: Push and Open the Pull Request
 
-6. **Create an MR through refs/for**:
-   - Use the current branch name as `local-branch`.
-   - **Apply defaults**:
-     - Review type: `for`, unless the user explicitly requests `drafts`.
-     - Destination branch: `master`, unless another target was selected.
-     - Title: commit subject.
-     - Description: complete commit message with newlines replaced by spaces.
-     - Issue: the supplied Aone ID.
+6. **Push the branch**:
    - Present the push command and obtain authorization before executing it:
    ```bash
-   git push origin HEAD:refs/{for|drafts}/{destination-branch}/{local-branch} \
-     -o title="Title" \
-     -o description="Description with newlines replaced by spaces" \
-     -o issue=AONE_ID
+   git push --set-upstream origin <branch>
    ```
-   - **Important**: `-o description` does not support newlines; replace them with spaces.
+   - For later updates that do not rewrite published commits, push normally to the verified PR branch.
+   - If published history was explicitly rewritten, use the separately authorized expected-SHA command under Updating an Existing Pull Request. Do not force-push merely because a normal push was rejected.
 
-7. **Confirm the result**:
-   - Show the push output.
-   - On success, return the MR link provided by the server.
+7. **Open the pull request**:
+   - **Apply defaults**:
+     - Base branch: `main`, unless the user selected another target such as a release branch.
+     - Title: the commit subject, or a clearer descriptive title when the change spans several commits.
+     - Body: assembled from the problem, solution, limitations, validation, and issue reference.
+     - Draft: off, unless the user requests work in progress.
+   - Use `gh pr create` with `--body-file` when the CLI is available; otherwise provide the compare URL or the "Create a pull request" link printed by git, and the body text for the user to paste.
+   - Obtain authorization before creating the pull request.
+
+8. **Confirm the result**:
+   - Show the pull request URL.
+   - Report the validation that is recorded and explicitly state which hardware-dependent cases were not run.
    - On failure, help diagnose the cause.
 
-8. **Update an existing MR**:
-   - **Default, without amend**: create a new commit and push again to `HEAD:refs/for/<destination-branch>/<same-local-branch>` without force.
-   - **With an explicitly selected amend**: amend the commit, then separately confirm any required force push. For refs/for, use the review server's supported update mechanism; use `git push -f` only when explicitly authorized. For a personal branch, prefer `git push --force-with-lease` when a force update is authorized.
+9. **Update an existing pull request**:
+   - Follow Updating an Existing Pull Request: default to a new commit and normal push, with no automatic rebase of published history.
+   - For an explicitly authorized published amend or rebase, save the remote tip before rewriting and separately authorize the expected-SHA force push.
+   - Update the pull request body when the scope, validation, or limitations change.
 
 ## Example Workflow
+
+Issue numbers and identities below are illustrative, not values to copy into a real commit. This example starts with uncommitted changes on `main`.
 
 ```text
 User: /commit
 
 Assistant:
 Checking the current branch...
-Currently on xxx_dev. Continue on this branch? (y/n)
+Currently on main. Please provide a personal development branch name.
 
-User: y
+User: fix/dispatch-capacity
 
 Assistant:
+Creating a personal branch from the current checkout, preserving uncommitted changes:
+git checkout -b fix/dispatch-capacity
+
 Analyzing changes...
-Generated subject: Fix xxx
+Generated title: fix: validate dispatch buffer capacity
 
-Please provide the Aone ID and description.
+Please provide the GitHub issue number and the validation performed.
 
-User: 83676774 fix xxx
-
-Assistant: Please provide the Test Case description.
-
-User: tests/legacy/test_intranode.py
+User: #123, tests/elastic/test_ep.py on 8x M890
 
 Assistant:
-Generated commit message:
+Message input for git commit -s:
 ---
-DeepEP: Fix xxx
+fix: validate dispatch buffer capacity
 
-Fix ICN fabric usage decision logic...
-fix #83676774: fix xxx
-Test Case: tests/legacy/test_intranode.py
+- reject insufficient capacity before launching communication
+- preserve the existing receive layout and handle contract
+
+Refs #123
 ---
-Confirm the message and create the commit? (y/n)
+Git will append the sign-off using the verified committer identity, which matches the author.
+Confirm the message and create the commit with sign-off? (y/n)
 
 User: y
 
-Assistant: Commit created.
-Submit the code review using refs/for:
-git push origin HEAD:refs/for/master/personal/user_name/master \
-  -o title="DeepEP: Fix xxx" \
-  -o description="..." \
-  -o issue=83676774
+Assistant: Commit created; the real author-matching sign-off was verified, with no placeholder trailers.
+Push the branch and open a pull request against main:
+git push --set-upstream origin fix/dispatch-capacity
+gh pr create --base main --head fix/dispatch-capacity \
+  --title "fix: reject oversized dispatch buffers before launch" \
+  --body-file /tmp/pr-body.md
 
-Authorize this push? (y/n)
+Authorize the push and pull request creation? (y/n)
 
 User: y
 
 Assistant:
-Code review created.
-MR link: <link returned by the server>
+Branch pushed and pull request created.
+PR link: <link returned by GitHub>
+Recorded validation: tests/elastic/test_ep.py on 8x M890.
+Not run: multi-host internode paths.
 ```
 
 ### Amend Example: Reuse the Latest Commit Message
@@ -260,65 +373,65 @@ User: /commit
 
 Assistant:
 Checking the current branch...
-Currently on xxx_dev. Continue on this branch? (y/n)
+Currently on fix/dispatch-capacity. Continue on this branch? (y/n)
 
 User: y
 
 Assistant:
 Amend selected. Extracted defaults from the latest commit message:
-- Aone ID: 81510345
-- Aone description: add agent skill for commit workflow
-- to/fix: to
-- Test Case: N/A
+- Type: fix
+- Issue: #123
+- Existing author-matching sign-off: Example Contributor <contributor@example.com>
+- Validation (from the pull request body): tests/elastic/test_ep.py on 8x M890
 
-Confirm or correct these values, such as "Confirm" or "Set Aone ID to 12345678".
+Confirm or correct these values, such as "Confirm" or "Set issue to #456".
 
 User: Confirm
 
 Assistant:
-Generated commit message:
+Message input for git commit --amend without -s, preserving the verified existing sign-off:
 ---
-DeepEP: Update commit skill with branch-MR flow and amend option
+fix: validate dispatch buffer capacity
 
-- Add personal-branch submission as a parallel review workflow
-- Make --amend optional; default to a new commit and normal push
-- Add a single parameter checklist for the submission workflow
+- reject insufficient capacity before launching communication
+- preserve the existing receive layout and handle contract
+- cover the zero-token and expanded-layout paths
 
-to #81510345: add agent skill for commit workflow
-Test Case: N/A
+Refs #123
+Signed-off-by: Example Contributor <contributor@example.com>
 ---
-Confirm the message and amend the latest commit? (y/n)
+This rewrites an already published commit. Before amending, verify and save the current remote tip:
+git ls-remote origin refs/heads/fix/dispatch-capacity
+Confirm the message and authorize amending the published commit? (y/n)
 
 User: y
 
-Assistant: Commit amended.
-Update the code review through refs/for with a force push:
-git push -f origin HEAD:refs/for/master/xxx_dev \
-  -o title="DeepEP: Update commit skill with branch-MR flow and amend option" \
-  -o description="..." \
-  -o issue=81510345
+Assistant: Commit amended without -s; the existing author-matching sign-off was preserved.
+The branch was rewritten, so the update requires a force push using the remote SHA saved before amend:
+git push --force-with-lease=refs/heads/fix/dispatch-capacity:<expected-remote-sha> origin HEAD:refs/heads/fix/dispatch-capacity
 
 Authorize this force push? (y/n)
 
 User: y
 
 Assistant:
-Code review updated.
-MR link: <link returned by the server>
+Branch force-pushed; the existing pull request was updated automatically.
+PR link: <link returned by GitHub>
 ```
 
 ## Important Notes
 
-- Follow the user's language preference for conversation; keep commit messages and git commands in English.
-- **Do not commit directly on master**; select a development branch first.
-- Let the user choose branch names without imposing a format.
-- Default MR updates to a new commit and normal push. Amend and force push require explicit authorization.
-- **Collect the Aone ID**; do not skip it. Accept the ID and description together.
-- Confirm user input and authorization at the relevant action boundaries.
-- Allow the user to revise earlier inputs at any step.
+- Follow the user's language preference for conversation; keep commit messages, pull request text, and git commands in English.
+- **Do not commit directly on the base branch (normally `main`)**; create a personal development branch first.
+- **Do not use an internal task ID, `refs/for`, `refs/drafts`, or `-o issue=` push options**; this repository reviews changes through GitHub pull requests.
+- Every contribution commit needs an author-matching DCO sign-off. Follow DCO Sign-off: generate a missing sign-off with `-s` only when the committer matches the author, otherwise preserve an existing verified sign-off or obtain the user's confirmation for a missing one. Verify with `git log -1 --format=fuller`.
+- Do not add AI tool attribution as `Co-authored-by` or `Signed-off-by`.
+- Reference at least one real, open issue in every pull request. Do not invent issue numbers, identities, or test results.
+- Default pull request updates to a new commit and normal push. Published amend/rebase and the resulting force push require separate explicit authorization; use the saved-tip `--force-with-lease=refs/heads/<branch>:<expected-remote-sha>` and never rewrite a branch others depend on.
+- Report only validation that was actually performed, and name the hardware-dependent cases that were skipped.
+- Respect protected-branch settings: submit through pull requests instead of pushing directly or changing repository permissions.
 - If a push fails, check:
-  - Whether an MR already contains the same changes.
-  - Push permissions.
-  - Whether the destination branch exists.
-  - Network connectivity.
-- Respect protected-branch settings: submit through the authorized review mechanism instead of pushing directly or changing repository permissions.
+  - Whether an open pull request already contains the same changes.
+  - Push permissions and available write access to the repository.
+  - Whether `origin/<base>` is reachable and target integration has actual conflicts or compatibility issues; being behind alone does not require rewriting history.
+  - Network connectivity and SSH/credential configuration.
