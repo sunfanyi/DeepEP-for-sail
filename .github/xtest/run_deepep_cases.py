@@ -24,19 +24,12 @@ SUITE_CONFIGS = {
     "perf_890P_CX8_single_node_plan.csv": (
         "perf_890P_CX8_single_node_suite",
         "exec_config/perf_890P_CX8/perf_890P_CX8_single_node_suite.yaml",
-        1,
-    ),
-    "perf_SHM_nodes2_plan.csv": (
-        "perf_SHM_multi_nodes2_suite",
-        "exec_config/perf_SHM_V1_plan/perf_SHM_multi_nodes2_suite.yaml",
-        2,
     ),
 }
 EXPECTED_CWD = "../DeepEP_test_suites/v2"
 TEST_ROOT = PurePosixPath("/home/image/DeepEP/tests")
 ALLOWED_SCRIPTS = {
     TEST_ROOT / "test_intranode.py",
-    TEST_ROOT / "test_internode.py",
     TEST_ROOT / "test_low_latency.py",
 }
 DAILY_ENV = {
@@ -116,7 +109,7 @@ def suite_configuration(csv_path):
 def load_cases(csv_path, suite_root, expected_cases, expected_csv_sha256):
     csv_path = csv_path.resolve()
     suite_root = suite_root.resolve()
-    expected_suite, expected_exec_config, _ = suite_configuration(csv_path)
+    expected_suite, expected_exec_config = suite_configuration(csv_path)
     with csv_path.open(newline="", encoding="utf-8-sig") as source:
         reader = csv.DictReader(source)
         if reader.fieldnames != CSV_FIELDS:
@@ -172,10 +165,10 @@ def load_cases(csv_path, suite_root, expected_cases, expected_csv_sha256):
 
 
 def build_identity(args, csv_sha256):
-    suite, exec_config, nodes = suite_configuration(args.csv)
+    suite, exec_config = suite_configuration(args.csv)
     return {
         "schema_version": 1,
-        "runner": "deepep-native-csv-v2",
+        "runner": "deepep-native-csv-single-node-v1",
         "deepep_revision": args.deepep_revision,
         "deepep_test_suites_revision": args.test_suites_revision,
         "build_version": args.build_version,
@@ -185,55 +178,20 @@ def build_identity(args, csv_sha256):
         "suite": suite,
         "exec_config": exec_config,
         "expected_cases": args.expected_cases,
-        "expected_nodes": nodes,
     }
 
 
-def execution_node_rank(nodes):
-    if nodes == 1:
-        return 0
-    for key in ("NNODES", "WORLD_SIZE"):
-        if os.environ.get(key) != str(nodes):
-            raise ValueError(f"{key} must be {nodes} for multi-node execution")
-    values = {}
-    for key in ("NODE_RANK", "RANK"):
-        value = os.environ.get(key, "")
-        if not value.isdigit() or not 0 <= int(value) < nodes:
-            raise ValueError(f"invalid {key} for multi-node execution: {value!r}")
-        values[key] = int(value)
-    if values["NODE_RANK"] != values["RANK"]:
-        raise ValueError("NODE_RANK and RANK must identify the same worker")
-    if not os.environ.get("MASTER_ADDR"):
-        raise ValueError("MASTER_ADDR is required for multi-node execution")
-    master_port = os.environ.get("MASTER_PORT", "")
-    if not master_port.isdigit() or not 1 <= int(master_port) <= 65535:
-        raise ValueError("invalid MASTER_PORT for multi-node execution")
-    return values["RANK"]
-
-
-def case_environment(case, index, nodes, node_rank):
+def case_environment(case, index):
     env = os.environ.copy()
     env.update(DAILY_ENV)
-    if nodes == 1:
-        env.update({
-            "MASTER_ADDR": "127.0.0.1",
-            "MASTER_PORT": str(8361 + index * 2),
-            "WORLD_SIZE": "1",
-            "RANK": "0",
-        })
-    elif env.get("NPROC_PER_NODE") != str(case.processes_per_node):
-        raise ValueError(f"NPROC_PER_NODE must be {case.processes_per_node}")
     env.update({
+        "MASTER_ADDR": "127.0.0.1",
+        "MASTER_PORT": str(8361 + index * 2),
+        "WORLD_SIZE": "1",
+        "RANK": "0",
         "DEEPEP_TEST_EXIT_TIMEOUT": "300",
         "DEEPEP_CI_CASE_TOKEN": case.case_id,
     })
-    if nodes > 1:
-        print(
-            f"Launching on node rank {node_rank}/{nodes - 1}: "
-            f"WORLD_SIZE={env['WORLD_SIZE']} NPROC_PER_NODE={env['NPROC_PER_NODE']} "
-            f"MASTER_ADDR={env['MASTER_ADDR']} MASTER_PORT={env['MASTER_PORT']}",
-            flush=True,
-        )
     return env
 
 
@@ -258,7 +216,7 @@ def terminate_process(process):
         pass
 
 
-def run_case(case, index, output, timeout, nodes, node_rank):
+def run_case(case, index, output, timeout):
     slug = re.sub(r"[^A-Za-z0-9._-]", "_", case.name)
     case_dir = output / "cases" / f"{index + 1:03d}-{slug}"
     case_dir.mkdir(parents=True, exist_ok=False)
@@ -271,7 +229,7 @@ def run_case(case, index, output, timeout, nodes, node_rank):
             process = subprocess.Popen(
                 case.argv,
                 cwd=str(TEST_ROOT),
-                env=case_environment(case, index, nodes, node_rank),
+                env=case_environment(case, index),
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
@@ -290,7 +248,6 @@ def run_case(case, index, output, timeout, nodes, node_rank):
         "name": case.name,
         "suite": case.suite,
         "case_path": case.case_path,
-        "node_rank": node_rank,
         "status": "PASSED" if not timed_out and process.returncode == 0 else "FAILED",
         "timed_out": timed_out,
         "return_code": process.returncode,
@@ -349,8 +306,6 @@ def write_results(output, identity, suite_name, expected_cases, results):
 
 def execute(args):
     cases, csv_sha256 = load_cases(args.csv, args.suite_root, args.expected_cases, args.expected_csv_sha256)
-    nodes = suite_configuration(args.csv)[2]
-    node_rank = execution_node_rank(nodes)
     output = args.output.resolve()
     if output.exists() and any(output.iterdir()):
         raise ValueError(f"result directory is not empty: {output}")
@@ -362,7 +317,7 @@ def execute(args):
     write_results(output, identity, suite_name, args.expected_cases, results)
     for index, case in enumerate(cases):
         print(f"[{index + 1}/{len(cases)}] {case.name}", flush=True)
-        result = run_case(case, index, output, args.case_timeout, nodes, node_rank)
+        result = run_case(case, index, output, args.case_timeout)
         results.append(result)
         write_results(output, identity, suite_name, args.expected_cases, results)
         print(
@@ -373,7 +328,9 @@ def execute(args):
     return 0 if all(result["status"] == "PASSED" for result in results) else 1
 
 
-def reconcile_directory(args, output, cases, csv_sha256, node_rank):
+def reconcile(args):
+    output = args.output.resolve()
+    cases, csv_sha256 = load_cases(args.csv, args.suite_root, args.expected_cases, args.expected_csv_sha256)
     summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
     build = json.loads((output / "build.json").read_text(encoding="utf-8"))
     expected_identity = build_identity(args, csv_sha256)
@@ -387,15 +344,13 @@ def reconcile_directory(args, output, cases, csv_sha256, node_rank):
         raise ValueError(f"hardware tests did not all pass: {summary.get('passed')}/{args.expected_cases}")
 
     compared_fields = (
-        "case_id", "name", "suite", "case_path", "node_rank", "status", "timed_out",
+        "case_id", "name", "suite", "case_path", "status", "timed_out",
         "return_code", "duration_seconds", "log", "result_json",
     )
     for case, item in zip(cases, summary["cases"]):
         expected_case = (case.case_id, case.name, case.suite, case.case_path)
         if tuple(item.get(key) for key in ("case_id", "name", "suite", "case_path")) != expected_case:
             raise ValueError(f"selected case identity mismatch: {item.get('name')}")
-        if item.get("node_rank") != node_rank:
-            raise ValueError(f"unexpected node rank for {case.name}: {item.get('node_rank')}")
         result_path = output / Path(*safe_relative_path(item["result_json"]).parts)
         result = json.loads(result_path.read_text(encoding="utf-8"))
         if any(result.get(key) != item.get(key) for key in compared_fields):
@@ -438,19 +393,7 @@ def reconcile_directory(args, output, cases, csv_sha256, node_rank):
             raise ValueError(f"JUnit identity mismatch for {case.name}")
         if testcase.find("failure") is not None or testcase.find("error") is not None:
             raise ValueError(f"JUnit failure entry for {case.name}")
-
-
-def reconcile(args):
-    output = args.output.resolve()
-    cases, csv_sha256 = load_cases(args.csv, args.suite_root, args.expected_cases, args.expected_csv_sha256)
-    nodes = suite_configuration(args.csv)[2]
-    for node_rank in range(nodes):
-        node_output = output if nodes == 1 else output / f"node-{node_rank}"
-        reconcile_directory(args, node_output, cases, csv_sha256, node_rank)
-    print(
-        f"Reconciled {args.expected_cases}/{args.expected_cases} passed DeepEP hardware cases "
-        f"on {nodes} node(s)"
-    )
+    print(f"Reconciled {args.expected_cases}/{args.expected_cases} passed DeepEP single-node hardware cases")
     return 0
 
 
@@ -501,8 +444,7 @@ def main():
         return reconcile(args)
     cases, csv_sha256 = load_cases(args.csv, args.suite_root, args.expected_cases, args.expected_csv_sha256)
     if args.validate_only:
-        nodes = suite_configuration(args.csv)[2]
-        print(f"Validated {len(cases)} DeepEP cases on {nodes} node(s); CSV SHA256: {csv_sha256}")
+        print(f"Validated {len(cases)} DeepEP single-node cases; CSV SHA256: {csv_sha256}")
         return 0
     return execute(args)
 

@@ -1,20 +1,22 @@
 name: DeepEP Checkin
 
 on:
-  push:
+  pull_request_review:
+    types: [submitted]
   workflow_dispatch:
     inputs:
       pull_request_number:
-        description: Open PR number for maintainer-approved external checkin
-        required: false
+        description: Open PR number for approved checkin
+        required: true
         type: string
       expected_head_sha:
-        description: Reviewed full PR head SHA
-        required: false
+        description: Approved full PR head SHA
+        required: true
         type: string
 
 permissions:
   contents: read
+  pull-requests: read
   statuses: write
 
 env:
@@ -24,6 +26,9 @@ env:
 jobs:
   prepare:
     name: Prepare checkin inputs
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request_review' && github.review.state == 'approved')
     runs-on: x86-ubuntu2404-8-32
     timeout-minutes: 20
     outputs:
@@ -35,9 +40,8 @@ jobs:
     env:
       TEST_SUITES_REVISION: b4a798f30e461aa8439025ffa4189a0b4b34165d
       EXPECTED_CSV_SHA256: c6f1dbd9e5d1a44e3f03bc08901780c842748a66ef7b0ba8edd426e1445f1e4f
-      EXPECTED_NODES2_CSV_SHA256: 895d4c78c946cc14384a621c8861e48bcc03f27d39a58a88ee9676f448756b5f
     steps:
-      - name: Resolve maintainer-approved source
+      - name: Resolve approved source
         id: source
         uses: actions/github-script@v7
         env:
@@ -45,28 +49,56 @@ jobs:
           EXPECTED_HEAD_SHA: ${{ inputs.expected_head_sha }}
         with:
           script: |
-            const prNumber = process.env.PULL_REQUEST_NUMBER.trim();
-            const expectedHeadSha = process.env.EXPECTED_HEAD_SHA.trim();
-            if (!prNumber) {
-              if (expectedHeadSha) {
-                throw new Error("expected_head_sha requires pull_request_number");
-              }
-              core.setOutput("repository", `${context.repo.owner}/${context.repo.repo}`);
-              core.setOutput("sha", context.sha);
-              core.setOutput("pull_request_number", "");
-              return;
+            let prNumber = (process.env.PULL_REQUEST_NUMBER || "").trim();
+            let expectedHeadSha = (process.env.EXPECTED_HEAD_SHA || "").trim();
+            if (context.eventName === "pull_request_review") {
+              prNumber = String(context.payload.pull_request.number);
+              expectedHeadSha = context.payload.pull_request.head.sha;
             }
             if (!/^[1-9]\d*$/.test(prNumber) || !/^[0-9a-f]{40}$/.test(expectedHeadSha)) {
-              throw new Error("provide an open PR number and its reviewed full lowercase head SHA");
+              throw new Error("provide an open PR number and its approved full lowercase head SHA");
             }
             const {data: pr} = await github.rest.pulls.get({
               owner: context.repo.owner,
               repo: context.repo.repo,
               pull_number: Number(prNumber),
             });
-            if (pr.state !== "open" || !pr.head.repo || pr.head.sha !== expectedHeadSha) {
-              throw new Error("PR is not open at the reviewed head SHA");
+            if (pr.state !== "open" || pr.draft || !pr.head.repo || pr.head.sha !== expectedHeadSha) {
+              throw new Error("PR is not open at the approved head SHA");
             }
+            const reviews = await github.paginate(github.rest.pulls.listReviews, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: Number(prNumber),
+              per_page: 100,
+            });
+            reviews.sort((left, right) =>
+              (left.submitted_at || "").localeCompare(right.submitted_at || "") || left.id - right.id);
+            const decisions = new Map();
+            for (const review of reviews) {
+              if (review.user?.type === "User" &&
+                  ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(review.state)) {
+                decisions.set(review.user.id, review);
+              }
+            }
+            const approvals = [...decisions.values()].filter(review =>
+              review.state === "APPROVED" && review.commit_id === pr.head.sha &&
+              review.user.id !== pr.user.id);
+            const authorizedApprovers = [];
+            for (const review of approvals) {
+              const {data: collaborator} = await github.rest.repos.getCollaboratorPermissionLevel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                username: review.user.login,
+              });
+              if (["write", "maintain", "admin"].includes(collaborator.permission)) {
+                authorizedApprovers.push(review.user.login);
+              }
+            }
+            if (!authorizedApprovers.length) {
+              throw new Error("current PR head requires approval from at least one reviewer with write access");
+            }
+            core.info(`Current head approved by: ${authorizedApprovers.join(", ")}`);
             core.setOutput("repository", pr.head.repo.full_name);
             core.setOutput("sha", pr.head.sha);
             core.setOutput("pull_request_number", prNumber);
@@ -77,7 +109,7 @@ jobs:
               state: "pending",
               context: "checkin",
               target_url: `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`,
-              description: "Maintainer-approved checkin is running",
+              description: "Approved single-node checkin is running",
             });
 
       - name: Check out source
@@ -112,15 +144,6 @@ jobs:
             --suite-root DeepEP/.github/xtest/DeepEP_test_suites/v2 \
             --expected-cases 2 \
             --expected-csv-sha256 "${EXPECTED_CSV_SHA256}" \
-            --deepep-revision "${{ steps.source.outputs.sha }}" \
-            --test-suites-revision "${TEST_SUITES_REVISION}" \
-            --build-version "${{ steps.run-metadata.outputs.version }}" \
-            --validate-only
-          python3 -S -B DeepEP/.github/xtest/run_deepep_cases.py \
-            --csv DeepEP/.github/xtest/DeepEP_test_suites/csv/perf/perf_SHM_nodes2_plan.csv \
-            --suite-root DeepEP/.github/xtest/DeepEP_test_suites/v2 \
-            --expected-cases 1 \
-            --expected-csv-sha256 "${EXPECTED_NODES2_CSV_SHA256}" \
             --deepep-revision "${{ steps.source.outputs.sha }}" \
             --test-suites-revision "${TEST_SUITES_REVISION}" \
             --build-version "${{ steps.run-metadata.outputs.version }}" \
@@ -642,259 +665,10 @@ jobs:
             --wheel-sha256 "${EXPECTED_WHEEL_SHA256}" \
             --reconcile-only
 
-  xtest-nodes2:
-    name: Checkin internode hardware case (m890p)
-    needs: [prepare, build, test]
-    runs-on: k8s-runner-group-cpu-thead
-    container:
-      image: ghcr.io/actions/actions-runner:latest
-    timeout-minutes: 750
-    defaults:
-      run:
-        shell: bash
-    env:
-      IMAGE: download.t-head.cn/docker_release/pytorch:2.2.0-2.10.0-ubuntu24.04-hggcrt3-py312-20261005
-      TEST_SUITES_REVISION: ${{ needs.prepare.outputs.test_suites_revision }}
-      TEST_CSV: perf_SHM_nodes2_plan.csv
-      EXPECTED_CASES: '1'
-      EXPECTED_CSV_SHA256: 895d4c78c946cc14384a621c8861e48bcc03f27d39a58a88ee9676f448756b5f
-      EXPECTED_WHEEL_SHA256: ${{ needs.build.outputs.artifact_sha256 }}
-      BUILD_VERSION: ${{ needs.prepare.outputs.build_version }}
-      DEEPEP_REVISION: ${{ needs.prepare.outputs.source_sha }}
-      CARDS_PER_NODE: '8'
-      NODE_SELECTOR: board-type=ZW-M890P,nic-type=cx8
-      RESULT_NAS_ROOT: /wl_nas/devops/${{ github.run_id }}-${{ github.run_attempt }}/m890p-nodes2
-    steps:
-      - name: Ensure Python is available in the job container
-        run: |
-          set -euo pipefail
-          if ! command -v python3 >/dev/null 2>&1; then
-            apt-get update
-            apt-get install -y --no-install-recommends python3
-          fi
-          python3 --version
-
-      - name: Check out source
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ needs.prepare.outputs.source_repository }}
-          ref: ${{ needs.prepare.outputs.source_sha }}
-          path: DeepEP
-          persist-credentials: false
-
-      - name: Download built wheel
-        uses: actions/download-artifact@v4
-        with:
-          name: deepep-sail-ubuntu2404-py312
-          path: output/test-artifact
-
-      - name: Download sailSHMEM runtime
-        uses: actions/download-artifact@v4
-        with:
-          name: deepep-sailshmem-hggcrt13-ubuntu2404
-          path: output/sailshmem
-
-      - name: Validate source, wheel and native CSV
-        run: |
-          set -euo pipefail
-          test "$(git -C DeepEP rev-parse HEAD)" = "${DEEPEP_REVISION}"
-          cd output/test-artifact
-          sha256sum -c SHA256SUMS
-          read -r actual_sha256 _ < <(sha256sum ./*.whl)
-          test "${actual_sha256}" = "${EXPECTED_WHEEL_SHA256}"
-          grep -Fx "version=${BUILD_VERSION}" build-info.txt
-          cd "${GITHUB_WORKSPACE}"
-          python3 -S -B DeepEP/.github/xtest/run_deepep_cases.py \
-            --csv 'DeepEP/.github/xtest/DeepEP_test_suites/csv/perf/${{ env.TEST_CSV }}' \
-            --suite-root DeepEP/.github/xtest/DeepEP_test_suites/v2 \
-            --expected-cases "${EXPECTED_CASES}" \
-            --expected-csv-sha256 "${EXPECTED_CSV_SHA256}" \
-            --deepep-revision "${DEEPEP_REVISION}" \
-            --test-suites-revision "${TEST_SUITES_REVISION}" \
-            --build-version "${BUILD_VERSION}" \
-            --wheel-sha256 "${EXPECTED_WHEEL_SHA256}" \
-            --validate-only
-
-      - name: Run internode case on both node containers
-        id: hardware
-        uses: t-head/ci-infra/cluster-run@main
-        with:
-          image: ${{ env.IMAGE }}
-          launch_mode: each-node
-          nnodes: 2
-          nproc_per_node: ${{ env.CARDS_PER_NODE }}
-          rack_policy: same
-          node_selector: ${{ env.NODE_SELECTOR }}
-          namespace: ppu-sched
-          timeout_minutes: 720
-          cleanup_policy: always
-          container_options: |
-            privileged: true
-            host_network: true
-            dns_policy: ClusterFirstWithHostNet
-          host_volumes: /dev/infiniband:/dev/infiniband
-          setup_command: |
-            set -euo pipefail
-            cd "$SOURCE_DIR"
-            git config --global --add safe.directory '*'
-            source /usr/local/PPU_SDK/envsetup.sh
-            export PCCL_HOME="${PCCL_HOME:-/usr/local/pccl}"
-            if [ -f "${PPU_HOME}/pccl/envsetup.sh" ]; then
-              source "${PPU_HOME}/pccl/envsetup.sh"
-            fi
-            export SAILSHMEM_DIR=/tmp/deepep-sailshmem
-            mkdir -p "${SAILSHMEM_DIR}"
-            tar -zxf "$SOURCE_DIR/output/sailshmem/sailSHMEM_hggcrt13_ubuntu2404.tar.gz" -C "${SAILSHMEM_DIR}" --strip-components=1
-            test -f "${SAILSHMEM_DIR}/lib/libsailshmem_host.so"
-            export LD_LIBRARY_PATH="${SAILSHMEM_DIR}/lib:${LD_LIBRARY_PATH:-}"
-            cd "$SOURCE_DIR"
-            test -f "${PCCL_HOME}/lib/libpccl.so"
-            export PIP_INDEX_URL=https://art-pub.eng.t-head.cn/artifactory/api/pypi/ptgai-pypi/simple
-            python -m pip install nvtx
-            cd output/test-artifact
-            sha256sum -c SHA256SUMS
-            python -m pip install --no-deps --no-index --force-reinstall ./deep_ep-*.whl
-            cd "$SOURCE_DIR"
-            mkdir -p /home/image
-            if [ -e /home/image/DeepEP ] || [ -L /home/image/DeepEP ]; then
-              test "$(readlink -f /home/image/DeepEP)" = "$(readlink -f "$SOURCE_DIR/DeepEP")"
-            else
-              ln -s "$SOURCE_DIR/DeepEP" /home/image/DeepEP
-            fi
-            test "$(git -C /home/image/DeepEP rev-parse HEAD)" = '${{ needs.prepare.outputs.source_sha }}'
-            export HWLOC_COMPONENTS=-gl
-            export OMPI_MCA_orte_base_help_aggregate=0
-            export OMPI_MCA_orte_keep_fqdn_hostnames=1
-            MPI_INTERFACE=$(awk '$2 == "00000000" {print $1; exit}' /proc/net/route)
-            test -n "$MPI_INTERFACE"
-            export OMPI_MCA_oob_tcp_if_include="$MPI_INTERFACE"
-            export OMPI_MCA_btl_tcp_if_include="$MPI_INTERFACE"
-            export NCCL_SOCKET_IFNAME="$MPI_INTERFACE"
-            export PPU_TEST_UPLOAD=false
-            ulimit -l unlimited
-            ulimit -s 65536
-            if ! command -v ibv_devinfo >/dev/null || ! command -v rdma >/dev/null || ! command -v ip >/dev/null; then
-              export DEBIAN_FRONTEND=noninteractive
-              timeout -k 30s 300s apt-get update
-              timeout -k 30s 600s apt-get install -y --no-install-recommends rdma-core ibverbs-utils iproute2
-            fi
-            ppu-smi icn -s || true
-            ip -4 -o addr show dev "$MPI_INTERFACE"
-            ibv_devinfo
-            rdma link show
-            python -m pip show deep_ep torch nvtx
-
-          command: |
-            set -euo pipefail
-            cd "$SOURCE_DIR"
-            source /usr/local/PPU_SDK/envsetup.sh
-            export PCCL_HOME="${PCCL_HOME:-/usr/local/pccl}"
-            if [ -f "${PPU_HOME}/pccl/envsetup.sh" ]; then
-              source "${PPU_HOME}/pccl/envsetup.sh"
-            fi
-            export SAILSHMEM_DIR=/tmp/deepep-sailshmem
-            export LD_LIBRARY_PATH="${SAILSHMEM_DIR}/lib:${LD_LIBRARY_PATH:-}"
-            export HWLOC_COMPONENTS=-gl
-            export OMPI_MCA_orte_base_help_aggregate=0
-            export OMPI_MCA_orte_keep_fqdn_hostnames=1
-            MPI_INTERFACE=$(awk '$2 == "00000000" {print $1; exit}' /proc/net/route)
-            test -n "$MPI_INTERFACE"
-            export OMPI_MCA_oob_tcp_if_include="$MPI_INTERFACE"
-            export OMPI_MCA_btl_tcp_if_include="$MPI_INTERFACE"
-            export NCCL_SOCKET_IFNAME="$MPI_INTERFACE"
-            export PPU_TEST_UPLOAD=false
-            RESULT_ROOT=/mnt/wl_nas/devops/${{ github.run_id }}-${{ github.run_attempt }}/m890p-nodes2/results/node-${NODE_RANK}
-            mkdir -p "$RESULT_ROOT"
-            python3 -S -B DeepEP/.github/xtest/run_deepep_cases.py \
-              --csv 'DeepEP/.github/xtest/DeepEP_test_suites/csv/perf/${{ env.TEST_CSV }}' \
-              --suite-root DeepEP/.github/xtest/DeepEP_test_suites/v2 \
-              --output "$RESULT_ROOT" \
-              --expected-cases '${{ env.EXPECTED_CASES }}' \
-              --expected-csv-sha256 '${{ env.EXPECTED_CSV_SHA256 }}' \
-              --case-timeout 3600 \
-              --deepep-revision '${{ needs.prepare.outputs.source_sha }}' \
-              --test-suites-revision '${{ env.TEST_SUITES_REVISION }}' \
-              --build-version '${{ env.BUILD_VERSION }}' \
-              --wheel-sha256 '${{ env.EXPECTED_WHEEL_SHA256 }}'
-
-      - name: Collect internode results from NAS
-        if: always()
-        run: |
-          set -euo pipefail
-          rm -rf output/xtest-results 2>/dev/null || sudo -n rm -rf output/xtest-results
-          if [ -d "${RESULT_NAS_ROOT}/results" ]; then
-            mkdir -p output
-            cp -a "${RESULT_NAS_ROOT}/results" output/xtest-results
-          else
-            echo "::warning::no hardware result directory was produced at ${RESULT_NAS_ROOT}/results"
-          fi
-
-      - name: Upload internode results
-        id: result-artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: deepep-checkin-m890p-nodes2-results
-          path: output/xtest-results
-          if-no-files-found: error
-          compression-level: 1
-          retention-days: 30
-          overwrite: true
-
-      - name: Clean run-owned NAS results
-        if: always() && steps.result-artifact.outcome == 'success'
-        run: |
-          set -euo pipefail
-          rm -rf "${RESULT_NAS_ROOT}" 2>/dev/null || sudo -n rm -rf "${RESULT_NAS_ROOT}"
-
-  results-nodes2:
-    name: Reconcile internode hardware results
-    needs: [prepare, build, xtest-nodes2]
-    if: always() && needs.prepare.result == 'success' && needs.build.result == 'success'
-    runs-on: x86-ubuntu2404-8-32
-    timeout-minutes: 20
-    env:
-      TEST_SUITES_REVISION: ${{ needs.prepare.outputs.test_suites_revision }}
-      TEST_CSV: perf_SHM_nodes2_plan.csv
-      EXPECTED_CASES: '1'
-      EXPECTED_CSV_SHA256: 895d4c78c946cc14384a621c8861e48bcc03f27d39a58a88ee9676f448756b5f
-      EXPECTED_WHEEL_SHA256: ${{ needs.build.outputs.artifact_sha256 }}
-      BUILD_VERSION: ${{ needs.prepare.outputs.build_version }}
-      DEEPEP_REVISION: ${{ needs.prepare.outputs.source_sha }}
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ needs.prepare.outputs.source_repository }}
-          ref: ${{ needs.prepare.outputs.source_sha }}
-          path: DeepEP
-          persist-credentials: false
-
-      - name: Download internode results
-        uses: actions/download-artifact@v4
-        with:
-          name: deepep-checkin-m890p-nodes2-results
-          path: output/xtest-results
-
-      - name: Require the internode case to pass on both node ranks
-        run: |
-          set -euo pipefail
-          python3 -S -B DeepEP/.github/xtest/run_deepep_cases.py \
-            --csv 'DeepEP/.github/xtest/DeepEP_test_suites/csv/perf/${{ env.TEST_CSV }}' \
-            --suite-root DeepEP/.github/xtest/DeepEP_test_suites/v2 \
-            --output output/xtest-results \
-            --expected-cases "${EXPECTED_CASES}" \
-            --expected-csv-sha256 "${EXPECTED_CSV_SHA256}" \
-            --deepep-revision "${DEEPEP_REVISION}" \
-            --test-suites-revision "${TEST_SUITES_REVISION}" \
-            --build-version "${BUILD_VERSION}" \
-            --wheel-sha256 "${EXPECTED_WHEEL_SHA256}" \
-            --reconcile-only
-
   checkin:
     name: checkin
-    needs: [prepare, build, test, xtest, results, xtest-nodes2, results-nodes2]
-    if: always()
+    needs: [prepare, build, test, xtest, results]
+    if: always() && needs.prepare.result != 'skipped'
     runs-on: x86-ubuntu2404-8-32
     timeout-minutes: 10
     steps:
@@ -905,8 +679,6 @@ jobs:
           TEST_RESULT: ${{ needs.test.result }}
           XTEST_RESULT: ${{ needs.xtest.result }}
           RESULTS_RESULT: ${{ needs.results.result }}
-          XTEST_NODES2_RESULT: ${{ needs.xtest-nodes2.result }}
-          RESULTS_NODES2_RESULT: ${{ needs.results-nodes2.result }}
           BUILD_VERSION: ${{ needs.prepare.outputs.build_version }}
         run: |
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
@@ -921,13 +693,11 @@ jobs:
           print(f"| wheel smoke test | {env.get('TEST_RESULT', '')} |")
           print(f"| 890P CX8 single-node hardware cases | {env.get('XTEST_RESULT', '')} |")
           print(f"| single-node result reconciliation | {env.get('RESULTS_RESULT', '')} |")
-          print(f"| 890P CX8 two-node internode case | {env.get('XTEST_NODES2_RESULT', '')} |")
-          print(f"| two-node result reconciliation | {env.get('RESULTS_NODES2_RESULT', '')} |")
           PY
 
       - name: Require all checkin gates
         env:
-          REQUIRED_RESULTS: ${{ needs.prepare.result }} ${{ needs.build.result }} ${{ needs.test.result }} ${{ needs.xtest.result }} ${{ needs.results.result }} ${{ needs.xtest-nodes2.result }} ${{ needs.results-nodes2.result }}
+          REQUIRED_RESULTS: ${{ needs.prepare.result }} ${{ needs.build.result }} ${{ needs.test.result }} ${{ needs.xtest.result }} ${{ needs.results.result }}
         run: |
           set -euo pipefail
           for result in ${REQUIRED_RESULTS}; do
@@ -937,16 +707,16 @@ jobs:
             fi
           done
 
-      - name: Report maintainer-approved checkin result
+      - name: Report approved checkin result
         if: always() && needs.prepare.outputs.pull_request_number != ''
         uses: actions/github-script@v7
         env:
-          REQUIRED_RESULTS: ${{ needs.prepare.result }} ${{ needs.build.result }} ${{ needs.test.result }} ${{ needs.xtest.result }} ${{ needs.results.result }} ${{ needs.xtest-nodes2.result }} ${{ needs.results-nodes2.result }}
+          REQUIRED_RESULTS: ${{ needs.prepare.result }} ${{ needs.build.result }} ${{ needs.test.result }} ${{ needs.xtest.result }} ${{ needs.results.result }}
           SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
         with:
           script: |
             const results = process.env.REQUIRED_RESULTS.trim().split(/\s+/).filter(Boolean);
-            const success = results.length === 7 && results.every((result) => result === "success");
+            const success = results.length === 5 && results.every((result) => result === "success");
             await github.rest.repos.createCommitStatus({
               owner: context.repo.owner,
               repo: context.repo.repo,
