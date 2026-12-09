@@ -15,6 +15,8 @@ The submission flow is: create a personal development branch from an up-to-date 
 
 ## Commit Message Format
 
+These templates show the final committed message. Identity placeholders are illustrative only; never copy them into a real commit. For the message input passed to `git commit -s`, omit the new sign-off that Git will generate, as described in DCO Sign-off and Step 2.
+
 ```text
 <type>: <Subject>
 
@@ -37,10 +39,10 @@ Signed-off-by: Your Name <your@email.com>
 ```
 
 ### Format Requirements
-- Start the title with a recommended type prefix: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, or `chore`.
+- A type prefix (`feat`, `fix`, `docs`, `test`, `refactor`, `perf`, or `chore`) is recommended, not required.
 - Use a nonempty imperative title, preferably within 50 characters, and leave the second line blank.
 - Explain the problem, the solution, and relevant limitations in one to three bullets or a short paragraph. Preserve proper nouns, acronyms, and code identifiers.
-- Reference a real, relevant GitHub issue. Use `Refs #123` for related or partial work; use `Closes #123` or `Fixes #123` only when the pull request resolves it and intends closure. Cross-repository references such as `Refs owner/repo#123` are supported.
+- Reference a real, relevant GitHub issue. Accept `Refs #123`, `Closes #123`, `Fixes #123`, their cross-repository equivalents such as `Refs owner/repo#123`, and full GitHub issue URLs. Use `Refs` for related or partial work; use `Closes`/`Fixes` only when the change resolves the issue and intends closure.
 - Include an author-matching DCO sign-off. `git commit -s` adds it; at least one `Signed-off-by` line must exactly match the commit author's name and email, and GitHub noreply addresses are accepted when they match the author identity.
 - Do not add an AI tool as a `Co-authored-by` or `Signed-off-by` identity. Disable automatic tool attribution and remove any tool trailer from existing messages; preserve human co-authors and sign-offs.
 - For breaking changes, describe the impact and migration in the body.
@@ -70,7 +72,7 @@ When analyzing `git diff`, generate the title and body as follows:
 4. **Choose the issue reference**:
    - Every pull request must reference at least one open, relevant issue. Use `Refs` for related or partial work and `Closes`/`Fixes` only when the change resolves the issue.
    - When no relevant issue exists, open one before creating the pull request; do not omit the reference or invent an issue number.
-   - Keep the reference in the pull request description outside HTML comments so it stays machine-readable.
+   - Keep the reference in the pull request description outside HTML comments so it stays machine-readable. Accept the same local, cross-repository, and full-URL forms listed under Format Requirements.
 
 ### DCO Sign-off
 
@@ -83,9 +85,10 @@ git config user.email
 
 - If either value is unset or clearly wrong, ask the user before committing; do not invent an identity.
 - Never add an AI tool name or mailbox to `Co-authored-by` or `Signed-off-by`, and remove tool attribution lines a client may insert automatically.
-- Create new commits with `git commit -s`, which appends `Signed-off-by: <Your Name> <your@email.com>`.
-- When amending, the existing message usually already contains the sign-off. Reuse it and only pass `-s` if the message lacks a matching trailer; never add a second, different sign-off.
-- Verify the final message with `git log -1 --pretty=format:%B` before pushing.
+- For a new commit, default to `git commit -s`. Pass the approved title, body, issue references, and existing authorized human trailers, but exclude the new sign-off that `-s` will generate. Never pass placeholder identities.
+- `-s` uses the committer identity, which may differ from the author with `--author` or amend. Verify both identities before committing; do not silently change authorship or add a mismatched sign-off.
+- If an approved message already has a verified author-matching sign-off, preserve it and commit without `-s`. When amending, retain existing authorized sign-offs and co-authors; add a missing author sign-off only after the user confirms the identity and certification.
+- Verify the final author, committer, and message with `git log -1 --format=fuller` before pushing. Check for an author-matching sign-off and no placeholders or unintended duplicate trailers.
 
 ## GitHub Issues and Pull Requests
 
@@ -159,29 +162,29 @@ gh pr create --base <base-branch> --head <branch> \
 
 ### Updating an Existing Pull Request
 
-1. Refresh the target branch and review the complete change:
+1. Confirm the working branch and PR target, refresh remote refs, and review the complete change:
    ```bash
-   git fetch origin <base>
+   git fetch origin
    git diff origin/<base>...HEAD --stat
    git log --oneline origin/<base>..HEAD
    ```
-   Review the whole `origin/<base>...HEAD` change, not only the latest commit, and compare it with the pull request title and description.
-2. Rebase when HEAD does not contain the latest `origin/<base>` and the update needs the new base:
-   ```bash
-   git rebase origin/<base>
-   ```
-   Require a clean worktree, abort and report conflicts instead of resolving them silently, and do not rewrite published history merely because the branch is behind.
-3. Default to a new commit followed by a normal push:
-   ```bash
-   git commit
-   git push
-   ```
-4. Amend only when the user explicitly selects it, and confirm the required force push separately:
-   ```bash
-   git commit --amend
-   git push --force-with-lease=<branch>:<expected-remote-sha>
-   ```
-   Pass the expected remote tip so an unexpected push aborts the update. Never force-push a branch other contributors use.
+   Review the whole `origin/<base>...HEAD` diff, not only the latest commit, and compare it with the pull request title and description.
+2. Default to a new DCO-signed commit using Step 2 and a normal push. Being behind the target alone does not require rebase or merge; preserve published history unless integration is needed.
+3. When target integration or amend is needed, distinguish the publication state:
+   - An unpublished branch may be rebased onto `origin/<base>` when the authorized task requires it.
+   - For a published PR branch, an authorized merge of `origin/<base>` preserves existing commits and permits a normal push. Do not automatically rebase it.
+   - Rebase or amend that rewrites published commits needs explicit authorization. Before rewriting, read `git ls-remote origin refs/heads/<branch>`, save the exact tip as `<expected-remote-sha>`, and verify it is already included in the local branch. Stop on unexpected remote changes; never replace the saved SHA just to make a later push succeed.
+   - Rebase or merge requires a clean worktree. Abort the operation and report conflicts rather than resolving them silently. Never rewrite a branch other contributors depend on.
+4. Obtain push authorization and select the command from the actual history change:
+   - No published commits rewritten:
+     ```bash
+     git push origin HEAD:refs/heads/<branch>
+     ```
+   - Published history explicitly rewritten: separately confirm the force push, using the tip saved before the rewrite:
+     ```bash
+     git push --force-with-lease=refs/heads/<branch>:<expected-remote-sha> origin HEAD:refs/heads/<branch>
+     ```
+     A lease failure means the remote changed; stop and inspect it, do not fall back to an unconditional force push. Rewriting only unpublished commits does not by itself require force.
 5. Update the pull request title and body when the scope, validation, or limitations change, then check the CI status and review verdicts for the current HEAD. Report pending and failed checks separately; passing automation does not mean the review is complete.
 
 ### Handling Review Feedback
@@ -197,9 +200,9 @@ Before requesting review, confirm:
 
 - Every contribution commit has a nonempty title, a blank second line, an issue reference, and an author-matching `Signed-off-by` trailer.
 - No `Co-authored-by` or `Signed-off-by` trailer names an AI tool.
-- The pull request description links at least one open issue outside HTML comments, using `Refs #123` or `Closes #123`.
+- The pull request description links at least one open issue outside HTML comments. Accept `Refs #123`, `Closes #123`, `Fixes #123`, cross-repository forms such as `Refs owner/repo#123`, and full GitHub issue URLs; retain the distinction between related work and intended closure.
 - The description follows the body template and records only validation that actually ran, naming hardware-dependent cases that were skipped.
-- The branch is based on the current target branch, and rewritten history was force-pushed only with the expected-SHA lease.
+- The target branch and complete `origin/<base>...HEAD` diff are verified. Being behind alone does not require integration; any rewrite of published history and its expected-SHA force push are separately authorized.
 
 ## Complete Interaction Workflow
 
@@ -210,7 +213,7 @@ Before requesting review, confirm:
 | Parameter | Description | Default |
 |---|---|---|
 | Type | `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, or `chore` | Infer from the diff |
-| Issue | Open issue number for the `Refs`/`Closes` trailer | Required; open an issue first when none exists |
+| Issue | Open issue reference (`Refs`/`Closes`/`Fixes`, cross-repository form, or full issue URL) | Required; open an issue first when none exists |
 | Branch | Personal development branch | Current branch, unless it is the base branch |
 | **Amend?** | Amend the latest commit or create a new one | No; create a new commit |
 | Validation | Tests and configurations actually run | Ask; required for the pull request body |
@@ -250,11 +253,12 @@ Before requesting review, confirm:
    - Generate the **title** and **body** from the diff.
    - Choose the **type** using the generation guidelines.
    - If the user selects **amend**, read the latest message with `git log -1 --pretty=format:%B` and extract the type, issue references, sign-off, and existing body, then present them as defaults for confirmation.
-   - For a **new commit**, or when extraction fails, ask for the numeric **GitHub issue number** and the **validation** that was performed. Ask for the type only if it cannot be inferred.
-   - Confirm `git config user.name` and `git config user.email` so the generated sign-off is valid.
+   - For a **new commit**, or when extraction fails, ask for the **GitHub issue reference** and the **validation** that was performed. Accept all documented reference forms; ask for the type only if it cannot be inferred.
+   - Verify the author and committer identities, using the current Git configuration and any explicit author override or retained amend author.
 
 3. **Present the commit message**:
-   - Show the complete message, including the trailers that `git commit -s` will append.
+   - Show the exact message input and explain separately which verified sign-off `git commit -s` will append. Do not put a placeholder or the to-be-generated sign-off in that input.
+   - An optional complete preview must use the verified real identity and be clearly labeled as final output, not the command's message input. For amend with an existing valid sign-off, show and preserve that trailer instead of generating it again.
    - Ask the user to confirm it and authorize creating the commit.
 
 ### Step 2: Create the Commit
@@ -265,15 +269,16 @@ Before requesting review, confirm:
    - Run `git add <files>`.
 
 5. **Create the commit**:
-   - Default to a new commit with sign-off:
+   - Default to a new commit with sign-off. The input below contains the approved title, body, issue references, and existing authorized human trailers, not the new sign-off generated by `-s`:
    ```bash
    git commit -s -m "$(cat <<'EOF'
-   <commit message here>
+   <approved message input; exclude the sign-off that -s will generate>
    EOF
    )"
    ```
-   - Use `git commit --amend` only when the user explicitly selects and authorizes it. Keep the existing sign-off instead of duplicating it.
-   - Verify the result with `git log -1 --pretty=format:%B` and confirm the sign-off matches the author.
+   - If the input already contains a verified author-matching sign-off, omit `-s` and preserve that trailer. Never submit template identities.
+   - Use `git commit --amend` only when explicitly selected and authorized. Preserve existing valid sign-offs; if it rewrites published history, first capture the remote tip as described under Updating an Existing Pull Request.
+   - Verify the result with `git log -1 --format=fuller`, including author/sign-off matching and the absence of placeholders or unintended duplicates.
 
 ### Step 3: Push and Open the Pull Request
 
@@ -282,8 +287,8 @@ Before requesting review, confirm:
    ```bash
    git push --set-upstream origin <branch>
    ```
-   - For later updates on the same branch, a plain `git push` is enough.
-   - When the remote already contains the branch and local history was rewritten, `git push --force-with-lease` is required; confirm that separately.
+   - For later updates that do not rewrite published commits, push normally to the verified PR branch.
+   - If published history was explicitly rewritten, use the separately authorized expected-SHA command under Updating an Existing Pull Request. Do not force-push merely because a normal push was rejected.
 
 7. **Open the pull request**:
    - **Apply defaults**:
@@ -300,11 +305,13 @@ Before requesting review, confirm:
    - On failure, help diagnose the cause.
 
 9. **Update an existing pull request**:
-   - Default, without amend: create a new commit and push again; the pull request updates automatically.
-   - With an explicitly selected amend: amend the commit, then separately confirm the required `git push --force-with-lease`.
+   - Follow Updating an Existing Pull Request: default to a new commit and normal push, with no automatic rebase of published history.
+   - For an explicitly authorized published amend or rebase, save the remote tip before rewriting and separately authorize the expected-SHA force push.
    - Update the pull request body when the scope, validation, or limitations change.
 
 ## Example Workflow
+
+Issue numbers and identities below are illustrative, not values to copy into a real commit. This example starts with uncommitted changes on `main`.
 
 ```text
 User: /commit
@@ -316,9 +323,8 @@ Currently on main. Please provide a personal development branch name.
 User: fix/dispatch-capacity
 
 Assistant:
-Creating the branch from the current target:
-git fetch origin main
-git checkout -b fix/dispatch-capacity origin/main
+Creating a personal branch from the current checkout, preserving uncommitted changes:
+git checkout -b fix/dispatch-capacity
 
 Analyzing changes...
 Generated title: fix: validate dispatch buffer capacity
@@ -328,7 +334,7 @@ Please provide the GitHub issue number and the validation performed.
 User: #123, tests/elastic/test_ep.py on 8x M890
 
 Assistant:
-Generated commit message:
+Message input for git commit -s:
 ---
 fix: validate dispatch buffer capacity
 
@@ -336,13 +342,13 @@ fix: validate dispatch buffer capacity
 - preserve the existing receive layout and handle contract
 
 Refs #123
-Signed-off-by: Your Name <your@email.com>
 ---
+Git will append the sign-off using the verified committer identity, which matches the author.
 Confirm the message and create the commit with sign-off? (y/n)
 
 User: y
 
-Assistant: Commit created and sign-off verified.
+Assistant: Commit created; the real author-matching sign-off was verified, with no placeholder trailers.
 Push the branch and open a pull request against main:
 git push --set-upstream origin fix/dispatch-capacity
 gh pr create --base main --head fix/dispatch-capacity \
@@ -375,7 +381,7 @@ Assistant:
 Amend selected. Extracted defaults from the latest commit message:
 - Type: fix
 - Issue: #123
-- Sign-off: Your Name <your@email.com>
+- Existing author-matching sign-off: Example Contributor <contributor@example.com>
 - Validation (from the pull request body): tests/elastic/test_ep.py on 8x M890
 
 Confirm or correct these values, such as "Confirm" or "Set issue to #456".
@@ -383,7 +389,7 @@ Confirm or correct these values, such as "Confirm" or "Set issue to #456".
 User: Confirm
 
 Assistant:
-Generated commit message:
+Message input for git commit --amend without -s, preserving the verified existing sign-off:
 ---
 fix: validate dispatch buffer capacity
 
@@ -392,15 +398,17 @@ fix: validate dispatch buffer capacity
 - cover the zero-token and expanded-layout paths
 
 Refs #123
-Signed-off-by: Your Name <your@email.com>
+Signed-off-by: Example Contributor <contributor@example.com>
 ---
-Confirm the message and amend the latest commit? (y/n)
+This rewrites an already published commit. Before amending, verify and save the current remote tip:
+git ls-remote origin refs/heads/fix/dispatch-capacity
+Confirm the message and authorize amending the published commit? (y/n)
 
 User: y
 
-Assistant: Commit amended; the existing sign-off was preserved.
-The branch was rewritten, so the update requires a force push with the expected remote tip:
-git push --force-with-lease=fix/dispatch-capacity:<expected-remote-sha>
+Assistant: Commit amended without -s; the existing author-matching sign-off was preserved.
+The branch was rewritten, so the update requires a force push using the remote SHA saved before amend:
+git push --force-with-lease=refs/heads/fix/dispatch-capacity:<expected-remote-sha> origin HEAD:refs/heads/fix/dispatch-capacity
 
 Authorize this force push? (y/n)
 
@@ -416,14 +424,14 @@ PR link: <link returned by GitHub>
 - Follow the user's language preference for conversation; keep commit messages, pull request text, and git commands in English.
 - **Do not commit directly on the base branch (normally `main`)**; create a personal development branch first.
 - **Do not use an internal task ID, `refs/for`, `refs/drafts`, or `-o issue=` push options**; this repository reviews changes through GitHub pull requests.
-- Every commit needs an author-matching DCO sign-off; create commits with `git commit -s` and verify it with `git log -1 --pretty=format:%B`.
+- Every contribution commit needs an author-matching DCO sign-off. Follow DCO Sign-off: generate a missing sign-off with `-s` only when the committer matches the author, otherwise preserve an existing verified sign-off or obtain the user's confirmation for a missing one. Verify with `git log -1 --format=fuller`.
 - Do not add AI tool attribution as `Co-authored-by` or `Signed-off-by`.
 - Reference at least one real, open issue in every pull request. Do not invent issue numbers, identities, or test results.
-- Default pull request updates to a new commit and normal push. Amend and force push require explicit authorization; use `--force-with-lease` and never rewrite a branch others depend on.
+- Default pull request updates to a new commit and normal push. Published amend/rebase and the resulting force push require separate explicit authorization; use the saved-tip `--force-with-lease=refs/heads/<branch>:<expected-remote-sha>` and never rewrite a branch others depend on.
 - Report only validation that was actually performed, and name the hardware-dependent cases that were skipped.
 - Respect protected-branch settings: submit through pull requests instead of pushing directly or changing repository permissions.
 - If a push fails, check:
   - Whether an open pull request already contains the same changes.
   - Push permissions and available write access to the repository.
-  - Whether `origin/<base>` is reachable and the branch is based on the latest `<base>`.
+  - Whether `origin/<base>` is reachable and target integration has actual conflicts or compatibility issues; being behind alone does not require rewriting history.
   - Network connectivity and SSH/credential configuration.
