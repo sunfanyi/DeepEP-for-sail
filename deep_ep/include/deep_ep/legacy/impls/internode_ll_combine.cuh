@@ -1252,11 +1252,27 @@ if constexpr (!kSkipCompile) {
             int first, limit, stride;
             int task_local = 0, offset = 0;
             if (small_batch) {
-                task_local = warp_id & (pitch - 1);
-                first = warp_id >> shift;
-                limit = __shfl_sync(0xffffffff, count, task_local);
-                offset = __shfl_sync(0xffffffff, layout_offset, task_local);
-                stride = block_warps;
+                if constexpr (kUse8Bits && kIcnOnly) {
+                    // Keep one warp per token, in the same task order as the prefix-sum path.
+                    // The existing one-wave test guarantees at most block_warps tokens.
+                    int prefix_end = count;
+                    for (int step = 1; step < WARP_SIZE; step *= 2) {
+                        int prev = __shfl_up_sync(0xffffffff, prefix_end, step);
+                        if (lane_id >= step) prefix_end += prev;
+                    }
+                    unsigned finished = __ballot_sync(0xffffffff, prefix_end <= warp_id);
+                    task_local = min(WARP_SIZE - 1, __popc(finished));
+                    first = warp_id - __shfl_sync(0xffffffff, prefix_end - count, task_local);
+                    limit = __shfl_sync(0xffffffff, count, task_local);
+                    offset = __shfl_sync(0xffffffff, layout_offset, task_local);
+                    stride = block_warps;
+                } else {
+                    task_local = warp_id & (pitch - 1);
+                    first = warp_id >> shift;
+                    limit = __shfl_sync(0xffffffff, count, task_local);
+                    offset = __shfl_sync(0xffffffff, layout_offset, task_local);
+                    stride = block_warps;
+                }
             } else {
                 if (warp_id == 0 && lane_id < block_num_tasks) {
                     smem_counts[lane_id] = count;
