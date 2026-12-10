@@ -1,0 +1,35 @@
+name: Check DeepEP commit messages
+run-name: "DeepEP commit checks for PR #${{ github.event.pull_request.number }}"
+
+on:
+  pull_request_target:
+    branches: [main, 'release/**']
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: deepep-commit-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  commit-checks:
+    name: Commit Message & DCO
+    if: github.repository == 't-head/DeepEP-for-sail'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Check all contribution commits
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PYTHONUTF8: '1'
+        run: python3 .github/scripts/commit_message_check.py
