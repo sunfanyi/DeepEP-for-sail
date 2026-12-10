@@ -1258,10 +1258,10 @@ if constexpr (!kSkipCompile) {
             const int warp_token_start = warp_id * tokens_per_warp;
             const int warp_token_end = min((warp_id + 1) * tokens_per_warp, block_total_tokens);
 
+            int task_local = 0;
             for (int gtok = warp_token_start; gtok < warp_token_end; gtok++) {
                 // Linear scan to find task (max tasks_per_block iterations)
-                int task_local = 0;
-                for (int t = 1; t < block_num_tasks; t++) {
+                for (int t = task_local + 1; t < block_num_tasks; t++) {
                     if (smem_prefix[t] <= gtok) task_local = t;
                     else break;
                 }
