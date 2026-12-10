@@ -10,26 +10,48 @@ import review_automation as routing
 from reviewer_api import GitHub
 
 CHECK = 'DeepEP Commit Message & DCO'
-ISSUE_TARGET = r'(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#[1-9][0-9]*\b'
-ISSUE_URL = r'https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[1-9][0-9]*\b'
+ISSUE_OWNER = r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?'
+ISSUE_REPO = (
+    r'(?![A-Za-z0-9_.-]+\.(?:c|cc|cpp|cu|cuh|h|hh|hpp|py|md|rst|txt|sh|yml|yaml|json|toml|xml)\b)'
+    r'[A-Za-z0-9_.-]+')
+CROSS_REPO_ISSUE = rf'{ISSUE_OWNER}/{ISSUE_REPO}#[1-9][0-9]*\b'
+BARE_ISSUE = r'#[1-9][0-9]*\b'
+ISSUE_TARGET = rf'(?:{CROSS_REPO_ISSUE}|{BARE_ISSUE})'
+ISSUE_URL = rf'https://github\.com/{ISSUE_OWNER}/[A-Za-z0-9_.-]+/issues/[1-9][0-9]*\b'
 ISSUE_REFERENCE = re.compile(
-    rf'(?i:\b(?:Refs|Closes|Fixes))[ \t]+(?:{ISSUE_TARGET}|{ISSUE_URL})'
-    rf'(?:(?:\s*[,;]\s*(?:(?i:and)\s*)?|\s+(?i:and)\s*|\s*&\s*|\s+)'
+    rf'(?i:\b(?:Refs|Closes|Fixes)):?[ \t]+(?:{ISSUE_TARGET}|{ISSUE_URL})'
+    rf'(?:(?:[ \t]*[,;][ \t]*(?:(?i:and)[ \t]+)?|[ \t]+(?i:and)[ \t]+|[ \t]*&[ \t]*|[ \t]+)'
     rf'(?:{ISSUE_TARGET}|{ISSUE_URL}))*|{ISSUE_URL}')
-ISSUE_IDENTIFIER = re.compile(rf'{ISSUE_URL}|(?<![A-Za-z0-9_/]){ISSUE_TARGET}')
+NON_ISSUE_PREFIX = re.compile(
+    r'(?i:\b(?:channel|rank|port|slot|gpu|ppu|nic|qp|cq|step|stage|phase|attempt|retry|'
+    r'line|case|item|node|host|device|thread|warp|block|lane|stream|buffer|group|bucket|index)[ \t]+)$')
+ISSUE_IDENTIFIER = re.compile(
+    rf'{ISSUE_URL}|(?<![A-Za-z0-9_/#]){CROSS_REPO_ISSUE}|(?<![A-Za-z0-9_/#]){BARE_ISSUE}')
+
+
+def _iter_issue_identifiers(body, clauses=None):
+    if clauses is None:
+        clauses = list(ISSUE_REFERENCE.finditer(body))
+    for match in ISSUE_IDENTIFIER.finditer(body):
+        in_clause = any(clause.start() <= match.start() < clause.end() for clause in clauses)
+        if match[0].startswith('#') and not in_clause:
+            line_start = body.rfind('\n', 0, match.start()) + 1
+            if NON_ISSUE_PREFIX.search(body[line_start:match.start()]):
+                continue
+        yield match
 
 
 def reference_clauses(message):
     body = '\n'.join(message.splitlines()[1:])
     clauses = list(ISSUE_REFERENCE.finditer(body))
-    unmarked = [match for match in ISSUE_IDENTIFIER.finditer(body)
+    unmarked = [match for match in _iter_issue_identifiers(body, clauses)
                 if not any(clause.start() <= match.start() < clause.end() for clause in clauses)]
     return [match[0] for match in sorted(clauses + unmarked, key=lambda match: match.start())]
 
 
 def reference_targets(message):
     body = '\n'.join(message.splitlines()[1:])
-    return list(dict.fromkeys(match[0] for match in ISSUE_IDENTIFIER.finditer(body)))
+    return list(dict.fromkeys(match[0] for match in _iter_issue_identifiers(body)))
 
 
 def read_commits(api, pr):
@@ -44,7 +66,7 @@ def read_git_commits(directory, base_sha, head_sha):
     if any(not re.fullmatch(r'[0-9a-f]{40}', sha) for sha in (base_sha, head_sha)):
         raise ValueError('Invalid PR Git revision')
     output = subprocess.check_output(
-        ['git', '-C', str(directory), 'log', '--reverse', '-z',
+        ['git', '-C', str(directory), 'log', '--reverse', '--no-merges', '-z',
          '--format=%H%x00%an%x00%ae%x00%B', f'{base_sha}..{head_sha}'],
         text=True, timeout=60)
     fields = output.split('\0')

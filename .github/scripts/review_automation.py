@@ -17,6 +17,7 @@ GITHUB_ACTIONS_BOT_ID = 41898282
 UPDATE_PENDING = "Updating module requirements and invitations"
 UPDATE_FAILED = "Module update failed; rerun its workflow"
 SUMMARY_MARKER = "<!-- deepep-review-modules -->\n"
+EMPTY_BLOB_SHA = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
 FILE_FIELDS = ("filename", "previous_filename", "status", "additions", "deletions", "changes", "patch")
 
 
@@ -57,9 +58,13 @@ def module_catalog(modules):
             for module, entry in modules.items()}
 
 
-def listed_members(modules):
+def lead_maintainers():
     source = json.loads((SKILL / 'modules.json').read_text())
-    members = {account_id(person) for person in source['lead_maintainers']}
+    return {account_id(person) for person in source['lead_maintainers']}
+
+
+def listed_members(modules):
+    members = lead_maintainers()
     for module in modules.values():
         members.add(module['maintainer'])
         members.update(module['reviewers'])
@@ -82,18 +87,26 @@ def validate_proposal(proposal, modules):
 
 
 def fetch_pr_diff(api, pr):
-    files = api.pages(f"/pulls/{pr['number']}/files")
-    if not files or len(files) != pr["changed_files"]:
+    raw_files = api.pages(f"/pulls/{pr['number']}/files")
+    if not raw_files or len(raw_files) != pr["changed_files"]:
         raise ValueError("Incomplete PR file list")
-    files = [{key: file[key] for key in FILE_FIELDS if key in file} for file in files]
-    for file in files:
+    files = []
+    for raw in raw_files:
+        file = {key: raw[key] for key in FILE_FIELDS if key in raw}
         patch = file.get("patch")
         if not patch:
-            file["patch_omitted"] = "GitHub did not provide a patch"
-        elif (sum(line.startswith("+") for line in patch.splitlines()) != file["additions"]
-              or sum(line.startswith("-") for line in patch.splitlines()) != file["deletions"]):
-            del file["patch"]
-            file["patch_omitted"] = "GitHub returned an incomplete patch"
+            zero_diff = file.get("additions") == 0 and file.get("deletions") == 0 and file.get("changes") == 0
+            status = file.get("status")
+            empty_blob = status in {"added", "removed"} and raw.get("sha") == EMPTY_BLOB_SHA
+            if not (zero_diff and (status in {"renamed", "changed"} or empty_blob)):
+                file["patch_omitted"] = "GitHub did not provide a patch"
+        else:
+            patch_lines = patch.split("\n")
+            if (sum(line.startswith("+") for line in patch_lines) != file["additions"]
+                    or sum(line.startswith("-") for line in patch_lines) != file["deletions"]):
+                del file["patch"]
+                file["patch_omitted"] = "GitHub returned an incomplete patch"
+        files.append(file)
     return files
 
 
@@ -417,7 +430,7 @@ def main():
         return
     modules, skill = load_config()
     if sys.argv[1] == "classify":
-        if os.environ.get("PR_ACTION") in {"opened", "ready_for_review"}:
+        if os.environ.get("PR_ACTION") in {"opened", "ready_for_review", "edited"}:
             saved = reviewer_state.read_pr_assignment(api, number)["classification"]
             if saved is not None:
                 validate_classification(saved, pr, modules)

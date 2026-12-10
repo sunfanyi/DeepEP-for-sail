@@ -21,7 +21,10 @@ jobs:
     name: Identify PR
     if: >-
       github.repository == 't-head/DeepEP-for-sail' &&
-      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
+      (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') &&
+      (github.event_name != 'pull_request_target' ||
+       github.event.action != 'edited' ||
+       github.event.changes.base != null)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

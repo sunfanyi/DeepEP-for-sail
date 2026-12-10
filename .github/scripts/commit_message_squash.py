@@ -77,8 +77,12 @@ def compose_body(summary, references, trailers):
         raise ValueError('Model summary must not invent issue references or attribution')
     if re.search(r'(?im)^\s*(?:Signed-off-by|Co-authored-by):', summary):
         raise ValueError('Model summary must not add attribution lines')
-    preserved = references + trailers
-    return summary + ('\n\n' + '\n'.join(preserved) if preserved else '') + '\n'
+    blocks = [summary]
+    if references:
+        blocks.append('\n'.join(references))
+    if trailers:
+        blocks.append('\n'.join(trailers))
+    return '\n\n'.join(blocks) + '\n'
 
 
 def generate(api, number, mode, trigger_succeeded=True, ask=copilot_cli.ask):

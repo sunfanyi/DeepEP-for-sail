@@ -1,21 +1,31 @@
 name: Check DeepEP commit messages
-run-name: "DeepEP commit checks for PR #${{ github.event.pull_request.number }}"
+run-name: "DeepEP commit checks for PR #${{ github.event.pull_request.number || inputs.pr_number }}"
 
 on:
   pull_request_target:
     branches: [main, 'release/**']
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: PR number
+        required: true
+        type: number
 
 permissions: {}
 
 concurrency:
-  group: deepep-commit-checks-${{ github.event.pull_request.number }}
+  group: deepep-commit-checks-${{ github.event.pull_request.number || inputs.pr_number }}
   cancel-in-progress: true
 
 jobs:
   commit-checks:
     name: Commit Message & DCO
-    if: github.repository == 't-head/DeepEP-for-sail'
+    if: >-
+      github.repository == 't-head/DeepEP-for-sail' &&
+      ((github.event_name == 'pull_request_target' &&
+        (github.event.action != 'edited' || github.event.changes.base != null)) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -30,6 +40,6 @@ jobs:
       - name: Check all contribution commits
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
           PYTHONUTF8: '1'
         run: python3 .github/scripts/commit_message_check.py

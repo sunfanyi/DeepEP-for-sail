@@ -196,7 +196,7 @@ gh pr create --base <base-branch> --head <branch> \
 
 ### Automated Commit Checks and Squash Preview
 
-- Use `DeepEP Commit Message & DCO` to verify every contribution commit in the complete Git `base..HEAD` range, without the REST API's 250-commit limit or execution of PR files. Check structural requirements, author-matching sign-off and prohibited AI attribution; a missing type prefix or title longer than 50 characters does not fail the check.
+- Use `DeepEP Commit Message & DCO` to verify every non-merge contribution commit in the complete Git `base..HEAD` range, without the REST API's 250-commit limit or execution of PR files. Check structural requirements, author-matching sign-off and prohibited AI attribution; a missing type prefix or title longer than 50 characters does not fail the check.
 - Use `DeepEP Review Gate` for current-HEAD human approvals; passing message checks does not approve the code. Do not change repository protection or reviewer permissions as part of committing.
 - For multi-commit PRs targeting `main`, inspect the **Suggested squash commit body** after the Review Gate turns green, or run **DeepEP Commit Message Preview** manually on `main` with `pr_number`. Verify its printed HEAD/base and retained source references and human trailers; GitHub supplies the merge title separately.
 - A preview does not authorize a commit or merge. Incomplete final diffs or commit histories and AI source attribution must be corrected or reviewed manually, not bypassed by inventing a message or identity.
