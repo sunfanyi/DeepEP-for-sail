@@ -1,0 +1,22 @@
+{
+  "classification": {
+    "author_id": 341355176,
+    "base_ref": "main",
+    "head_sha": "a43e88db82d688c1471270ea00b1551d27ec7062",
+    "input_fingerprint": "3cb279ce66dda70d562aa767a0226a88e8b9d50d04ce654c315d51037c2ff615",
+    "omitted_patches": [],
+    "pr_number": 18,
+    "proposal": {
+      "additional_modules": [],
+      "modules": [
+        "workflow"
+      ],
+      "reason": ".github/scripts/copilot_cli.py changes review-routing policy enforcement by hard-disabling tools for Copilot (`--available-tools=none`, deny shell/write) and tightening event parsing/rejection in `final_response` (tool-request/tool-execution detection plus redacted diagnostics), which is code-review automation behavior rather than communication/runtime/provider logic."
+    },
+    "run_number": 11
+  },
+  "pending_run_id": 48720965779,
+  "reviewers": {
+    "workflow": 340521072
+  }
+}
