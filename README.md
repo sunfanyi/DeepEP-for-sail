@@ -480,7 +480,7 @@ Communication-library-specific NIC/provider settings are configured in sailSHMEM
 | `DEEPEP_USE_DIRECT` | `0` | ICN-only low-latency direct dispatch; affects buffer layout and must be set before size hints/construction on every rank |
 | `DEEPEP_DIRECT_ALL_WARPS_SEND` | `0` | Increase send participation in the direct path |
 | `DEEPEP_DISPATCH_TOKEN_BALANCED` | `0` | Token-balanced low-latency dispatch scheduling |
-| `DEEPEP_COMBINE_TOKEN_BALANCED` | `0` | Token-balanced low-latency combine scheduling |
+| `DEEPEP_COMBINE_TOKEN_BALANCED` | `0` | Token-balanced low-latency combine scheduling. Non-overlapped BF16 on pure ICN sends one completion flag per peer-local expert group. Static top-k waits for each row’s routed groups and one block drains all groups before buffer reuse. Dynamic top-k waits for all groups before reduction. |
 | `DEEPEP_COMBINE_NUM_SMS` / `DEEPEP_COMBINE_NUM_WARPS` | `0` (automatic) | Override supported low-latency combine launch geometry; values must satisfy kernel constraints |
 | `DEEPEP_COMBINE_TOPK_FALLBACK` | `0` | Force dynamic TopK for AOT combine comparison/debugging |
 | `DEEPEP_COMBINE_QUANT_TYPE` | Unset | Override low-latency combine communication type: `bf16`, `int8`, or `fp8` |
