@@ -40,7 +40,7 @@ Signed-off-by: Your Name <your@email.com>
 
 ### Format Requirements
 - A type prefix (`feat`, `fix`, `docs`, `test`, `refactor`, `perf`, or `chore`) is recommended, not required.
-- Use a nonempty imperative title, preferably within 50 characters, and leave the second line blank.
+- Use a nonempty imperative title and leave the second line blank. Prefer 50 characters including the prefix; longer titles are accepted and only produce a check notice.
 - Explain the problem, the solution, and relevant limitations in one to three bullets or a short paragraph. Preserve proper nouns, acronyms, and code identifiers.
 - Reference a real, relevant GitHub issue. Accept `Refs #123`, `Closes #123`, `Fixes #123`, their cross-repository equivalents such as `Refs owner/repo#123`, and full GitHub issue URLs. Use `Refs` for related or partial work; use `Closes`/`Fixes` only when the change resolves the issue and intends closure.
 - Include an author-matching DCO sign-off. `git commit -s` adds it; at least one `Signed-off-by` line must exactly match the commit author's name and email, and GitHub noreply addresses are accepted when they match the author identity.
@@ -193,6 +193,13 @@ gh pr create --base <base-branch> --head <branch> \
 - Evaluate each comment against the code and the repository rules, then fix and validate the actionable ones.
 - Resolve a thread only after the fix is pushed and verified. Suggestions that are not adopted need a human decision before the thread is resolved.
 - Reply with evidence when disagreeing instead of ignoring the comment.
+
+### Automated Commit Checks and Squash Preview
+
+- Use `DeepEP Commit Message & DCO` to verify every non-merge contribution commit in the complete Git `base..HEAD` range, without the REST API's 250-commit limit or execution of PR files. Check structural requirements, author-matching sign-off and prohibited AI attribution; a missing type prefix or title longer than 50 characters does not fail the check.
+- Use `DeepEP Review Gate` for current-HEAD human approvals; passing message checks does not approve the code. Do not change repository protection or reviewer permissions as part of committing.
+- For multi-commit PRs targeting `main`, inspect the **Suggested squash commit body** after the Review Gate turns green, or run **DeepEP Commit Message Preview** manually on `main` with `pr_number`. Verify its printed HEAD/base and retained source references and human trailers; GitHub supplies the merge title separately.
+- A preview does not authorize a commit or merge. Incomplete final diffs or commit histories and AI source attribution must be corrected or reviewed manually, not bypassed by inventing a message or identity.
 
 ### Pre-submission Checklist
 
