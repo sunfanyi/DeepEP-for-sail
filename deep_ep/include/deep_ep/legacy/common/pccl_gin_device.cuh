@@ -125,12 +125,9 @@ void pccl_gin_fast_amo_add(const pcclGin& gin, pcclTeam team,
                            void* remote_ptr, uint64_t value, int peer) {
     using pccl::utility::loadConst;
 
-    if (peer == team.rank) {
-        // Loopback: same as the stock path, GIN signal has no self-target.
-        atomicAdd(reinterpret_cast<unsigned long long*>(remote_ptr),
-                  static_cast<unsigned long long>(value));
-        return;
-    }
+    const auto ctx = gin._makeCtx();
+    if (peer == team.rank || ctx.backend != PCCL_NET_DEVICE_GIN_GDAKI)
+        return pccl_gin_remote_atomic_add(gin, team, pccl_window, lsa_base_ptr, remote_ptr, value, peer);
 
     // --- resolve exactly like the stock path -------------------------------
     // peer:  team rank -> gin rank (identity for World team unless railed).
@@ -144,8 +141,7 @@ void pccl_gin_fast_amo_add(const pcclGin& gin, pcclTeam team,
     //   (== getSignalDescriptor: windowOffsetToGinOffset(window, offset))
     const uint64_t raddr = pccl::gin::internal::windowOffsetToGinOffset(
         pccl_window, pccl_gin_sym_offset(lsa_base_ptr, remote_ptr));
-    // QP + sink lkey from the gdaki context (assumes GDAKI backend, see notes).
-    auto ctx = gin._makeCtx();
+    // QP + sink lkey from the GDAKI context.
     auto* gdaki = &reinterpret_cast<pcclGinGdakiGPUContext*>(ctx.handle)[ctx.contextId];
     doca_gpu_dev_verbs_qp* qp = loadConst(&gdaki->gdqp) + gin_peer;
     const __be32 sink_lkey = loadConst(&gdaki->sink_buffer_lkey);
@@ -279,6 +275,12 @@ void pccl_gin_fast_flush_qp(doca_gpu_dev_verbs_qp* qp) {
 __device__ __forceinline__
 void pccl_gin_fast_flush_all(const pcclDevComm_t& dev_comm, int thread_id, int num_threads) {
     using pccl::utility::loadConst;
+    // Contexts are distributed across connections, each with its own backend.
+    for (int i = 0; i < dev_comm.ginConnectionCount; ++i) {
+        if (dev_comm.ginNetDeviceTypes[i] != PCCL_NET_DEVICE_GIN_GDAKI)
+            return pccl_gin_flush_all(dev_comm, thread_id, num_threads);
+    }
+
     const int num_ctx = static_cast<int>(dev_comm.ginContextCount);
     // gin-rank-space peer count (rail-aware); identical for every context.
     const int n_peers = pcclGin(dev_comm, 0, PCCL_GIN_RESOURCE_SHARING_GPU)._makeCtx().nRanks;
